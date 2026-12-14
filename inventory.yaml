@@ -284,7 +284,11 @@ devices:
 
   pc:
     model: TODO
-    role: основной компьютер (на нём Sunshine)
+    role: основной компьютер (на нём Sunshine); рабочий компьютер владельца
+    os: Manjaro Linux         # из окружения Claude Code, 2026-12-15
+    claude_code: true         # на нём запускается Claude Code, с него идёт SSH-доступ к
+                              # устройствам; интернет на нём нужен на всех этапах
+                              # (владелец, 2026-12-15)
     status: есть
     wake_on_lan: нужен        # будить из отъезда (requirements, U18)
     mac: TODO
@@ -292,7 +296,18 @@ devices:
     addressing: dhcp-reservation
     dns_name: pc.home.xionix.xyz
     vlan: MAIN
-    connected_to: crs310/ether3
+    connected_to: crs310/ether3   # целевой порт; сейчас ПК в старой сети
+
+  macbook:
+    model: MacBook            # точная модель — TODO
+    role: ноутбук владельца; при внедрении — второе устройство для шагов без интернета
+          и проверки портов (владелец, 2026-12-15); в отъезде — клиент WireGuard
+          (requirements, R2)
+    status: есть
+    mac: TODO
+    vlan: MAIN
+    addressing: dhcp          # динамический пул MAIN
+    connected_to: Wi-Fi; кабелем — куда нужно при настройке и проверках (владелец, 2026-12-15)
 
   qingping-air-monitor-2:
     model: Qingping Air Monitor 2
@@ -327,7 +342,7 @@ wifi_clients:
 # Доступ Claude для чтения (requirements, U30)
 readonly_access:
   method: SSH по ключу, пользователь только для чтения
-  from: компьютер, на котором запускается Claude Code
+  from: pc                   # основной ПК, на нём запускается Claude Code (владелец, 2026-12-15)
   devices: [rb5009, crs310]
   group_policy: [read, ssh]  # своя группа; встроенная read включает reboot и sensitive
   user: TBD                  # ещё не заведён
