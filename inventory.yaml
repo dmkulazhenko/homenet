@@ -1,0 +1,268 @@
+# inventory.yaml — факты о домашней сети.
+# Единственное место, где задаются адреса и порты (см. CLAUDE.md).
+#
+# Обозначения:
+#   TODO — факт неизвестен: снять с устройства или узнать у владельца.
+#   TBD  — значение ещё не выбрано, определится в docs/design.md.
+#
+# Источник на 2026-12-14: слова владельца (docs/requirements.md). С устройств пока ничего
+# не снималось. Имена интерфейсов (ether1, sfp-sfpplus1 …) — умолчания RouterOS,
+# сверить с первой выгрузкой.
+
+updated: 2026-12-14
+
+wan:
+  type: dhcp
+  ipv6: false                # только IPv4 (requirements, U4)
+  mac_binding: false         # провайдер не привязывает доступ к MAC (requirements, U24)
+  public_ip: TODO            # белый, статический (requirements, U9); сам адрес не записан
+  speed: до 1 Гбит/с         # requirements, U28
+  now:
+    device: rb5009
+    port: ether8             # requirements, U25
+  future:
+    device: rb5009
+    port: sfp-sfpplus1       # GPON-стик ODI от провайдера
+
+dns:
+  owned_domain: xionix.xyz
+  public_dns_hosting: Cloudflare
+  internal_zone: TBD         # поддомен xionix.xyz (вида home.xionix.xyz), только на домашнем DNS;
+                             # имя поддомена выбирается в дизайне (requirements, U10)
+  names: {}                  # имя -> адрес; заполняется после дизайна
+
+vlans:
+  MAIN:
+    id: TBD
+    subnet: TBD
+    gateway: TBD
+    dhcp_pool: TBD
+    purpose: компьютеры, телефоны, ноутбуки, сервер, админки устройств
+  IOT:
+    id: TBD
+    subnet: TBD
+    gateway: TBD
+    dhcp_pool: TBD
+    purpose: устройства умного дома; интернет закрыт по умолчанию, разрешается поимённо
+
+wifi:                        # requirements, U19, U29
+  main:
+    ssid: TBD                # новое имя, не как на старом роутере
+    vlan: MAIN
+    bands: [2.4GHz, 5GHz]
+  iot:
+    ssid: TBD                # новое имя
+    vlan: IOT
+    bands: [2.4GHz]
+
+devices:
+  rb5009:
+    model: MikroTik RB5009UPr+S+IN
+    role: роутер, PoE для точек Wi-Fi и SLZB-MR5U
+    status: есть, ещё не в работе
+    psu: штатный             # мощность и запас PoE — TODO, сверить по документации (requirements, U31)
+    os: RouterOS
+    firmware: TODO
+    mac: TODO
+    ip: TBD
+    dns_name: TBD
+    connected_to: провайдер через ether8 (см. wan)
+    ports:
+      ether1:                # 2.5G
+        to: crs310/ether1
+        vlan: TBD
+      ether2:
+        to: ap1
+        poe_out: true
+        vlan: TBD            # точка раздаёт Wi-Fi и для MAIN, и для IOT
+      ether3:
+        to: ap2
+        poe_out: true
+        vlan: TBD
+      ether4:
+        to: ap3
+        poe_out: true
+        vlan: TBD
+      ether5:
+        to: ap4
+        poe_out: true
+        vlan: TBD
+      ether6:
+        to: slzb-mr5u
+        poe_out: true
+        vlan: IOT
+      ether7:
+        to: свободен
+        vlan: MAIN
+      ether8:
+        to: провайдер (WAN)  # до перехода на GPON-стик
+        poe_out: false
+        vlan: —
+      sfp-sfpplus1:
+        to: свободен         # в будущем GPON-стик ODI (WAN)
+        vlan: —
+
+  crs310:
+    model: MikroTik CRS310-8G+2S+IN
+    role: свитч
+    status: есть, ещё не в работе
+    os: RouterOS
+    firmware: TODO
+    mac: TODO
+    ip: TBD
+    dns_name: TBD
+    connected_to: rb5009/ether1
+    ports:
+      ether1:
+        to: rb5009/ether1
+        vlan: TBD
+      ether2:
+        to: ninkear-m7
+        vlan: MAIN           # без тега
+        tagged: [IOT]        # для второго интерфейса Home Assistant (requirements, U2)
+      ether3:
+        to: pc
+        vlan: MAIN
+      ether4: {to: свободен, vlan: MAIN}
+      ether5: {to: свободен, vlan: MAIN}
+      ether6: {to: свободен, vlan: MAIN}
+      ether7: {to: свободен, vlan: MAIN}
+      ether8: {to: свободен, vlan: MAIN}
+      sfp-sfpplus1: {to: свободен, vlan: MAIN}   # «остальные порты — под MAIN»
+      sfp-sfpplus2: {to: свободен, vlan: MAIN}
+
+  ap1: &ap
+    model: Ubiquiti U7 Lite
+    role: точка Wi-Fi
+    status: есть, ещё не в работе   # на первом этапе подключаются 1–2 точки из 4 — какие, TODO
+    firmware: TODO
+    mac: TODO
+    ip: TBD
+    dns_name: TBD
+    power: PoE от rb5009
+    connected_to: rb5009/ether2
+  ap2:
+    <<: *ap
+    connected_to: rb5009/ether3
+  ap3:
+    <<: *ap
+    connected_to: rb5009/ether4
+  ap4:
+    <<: *ap
+    connected_to: rb5009/ether5
+
+  slzb-mr5u:
+    model: SMLIGHT SLZB-MR5U
+    role: Zigbee/Thread-шлюз
+    status: есть
+    firmware: TODO
+    mac: TODO
+    ip: TBD
+    dns_name: TBD
+    vlan: IOT
+    internet: true           # обновление прошивок (requirements, U21)
+    power: PoE от rb5009     # requirements, U23
+    connected_to: rb5009/ether6
+
+  ninkear-m7:
+    model: Ninkear M7
+    role: сервер Proxmox (на нём Home Assistant)
+    status: есть
+    os: Proxmox VE
+    firmware: TODO           # версия Proxmox VE
+    mac: TODO
+    ip: TBD
+    dns_name: TBD
+    vlan: MAIN               # без тега: сам Proxmox
+    tagged: [IOT]            # для второго интерфейса Home Assistant
+    uptime: 24/7
+    connected_to: crs310/ether2
+
+  pc:
+    model: TODO
+    role: основной компьютер (на нём Sunshine)
+    status: есть
+    wake_on_lan: нужен        # будить из отъезда (requirements, U18)
+    mac: TODO
+    ip: TBD
+    dns_name: TBD
+    vlan: MAIN
+    connected_to: crs310/ether3
+
+  qingping-air-monitor-2:
+    model: Qingping Air Monitor 2
+    role: датчик воздуха, Wi-Fi
+    status: есть
+    firmware: TODO
+    mac: TODO
+    ip: TBD
+    dns_name: TBD
+    vlan: IOT
+    internet: true           # работает через своё облако/приложение (requirements, U21)
+    connected_to: Wi-Fi (сеть IOT)
+
+  old-router:
+    model: TODO
+    role: действующий роутер, сейчас раздаёт интернет; с него переезжаем (requirements, U15)
+    status: в работе, будет выведен
+    ip: TODO
+    subnet: TODO             # нынешняя домашняя подсеть
+
+# Клиенты без закреплённого порта
+wifi_clients:
+  main:
+    - телефоны, ноутбуки и т. п.
+  iot:
+    - Wi-Fi-устройства умного дома (известные — в devices)
+
+# Доступ Claude для чтения (requirements, U30)
+readonly_access:
+  method: SSH по ключу, пользователь только для чтения
+  from: компьютер, на котором запускается Claude Code
+  devices: [rb5009, crs310]
+  user: TBD                  # ещё не заведён
+
+services:
+  dhcp:
+    host: rb5009
+  dns:
+    host: rb5009             # внутренние имена + пересылка наружу, без фильтрации рекламы
+  wireguard-server:
+    host: rb5009             # доступ в домашнюю сеть извне
+    endpoint: TBD
+    peers: TODO              # только устройства владельца: телефон, макбук и т. п. (requirements, U22)
+  home-assistant:
+    host: ninkear-m7         # гость Proxmox
+    status: ещё не установлен или не настроен (requirements, U16)
+    vlans: [MAIN, IOT]       # интерфейсы в обеих сетях
+    ip: TBD
+    dns_name: TBD
+  unifi-controller:
+    host: ninkear-m7         # гость Proxmox
+    ip: TBD
+    dns_name: TBD
+  wireproxy:
+    host: ninkear-m7         # гость Proxmox; HTTP-прокси в NordVPN по WireGuard
+    access: MAIN и клиенты WireGuard, без пароля
+    protocols: [HTTP, SOCKS5]
+    exits: 1                 # один выход в NordVPN
+    ip: TBD
+    dns_name: TBD
+  reverse-proxy:
+    host: ninkear-m7         # гость Proxmox; HTTPS с сертификатами Let's Encrypt через DNS домена
+    ip: TBD
+    dns_name: TBD
+  sunshine:
+    host: pc
+
+# Появится позже (docs/requirements.md, раздел 5)
+planned:
+  - what: GPON-стик ODI от провайдера
+    connected_to: rb5009/sfp-sfpplus1
+    note: WAN переедет сюда с Ethernet-порта
+  - what: Ethernet-устройства умного дома на ESP32
+    vlan: IOT
+    connected_to: TBD
+  - what: ТВ, PlayStation и т. п.
+    vlan: TBD                # MAIN или IOT — решается, когда появятся (requirements, U20)
+    connected_to: TBD
