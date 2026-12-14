@@ -3,133 +3,225 @@
 #
 # Обозначения:
 #   TODO — факт неизвестен: снять с устройства или узнать у владельца.
-#   TBD  — значение ещё не выбрано, определится в docs/design.md.
+#   TBD  — значение ещё не выбрано.
 #
-# Источник на 2026-12-14: слова владельца (docs/requirements.md). С устройств пока ничего
-# не снималось. Имена интерфейсов (ether1, sfp-sfpplus1 …) — умолчания RouterOS,
-# сверить с первой выгрузкой.
+# Источники на 2026-12-15: слова владельца (docs/requirements.md и ответы 2026-12-15) и
+# утверждённый дизайн (docs/design.md, причины — docs/decisions.md).
+#
+# ВАЖНО: адреса, VLAN и режимы портов ниже — целевой план. На устройствах ещё ничего не
+# настроено и с них ничего не снималось. Имена интерфейсов (ether1, sfp-sfpplus1 …) —
+# умолчания RouterOS, сверить с первой выгрузкой.
 
-updated: 2026-12-14
+updated: 2026-12-15
+state: целевой план, на устройствах не применён
 
 wan:
   type: dhcp
   ipv6: false                # только IPv4 (requirements, U4)
   mac_binding: false         # провайдер не привязывает доступ к MAC (requirements, U24)
-  public_ip: TODO            # белый, статический (requirements, U9); сам адрес не записан
+  public_ip: 217.21.60.238   # белый, статический, выдаётся по DHCP (requirements, U9).
+                             # Репозиторий приватный, адрес не скрывается (requirements, U40)
   speed: до 1 Гбит/с         # requirements, U28
-  now:
+  upstream: Ethernet от провайдера напрямую, без роутера или ONT провайдера   # владелец, 2026-12-15
+  holder_now: old-router     # фактически сейчас кабель провайдера в старом роутере, белый IP на нём
+  now:                       # целевое состояние до GPON-стика
     device: rb5009
-    port: ether8             # requirements, U25
+    port: ether8             # requirements, U25; вне bridge
   future:
     device: rb5009
     port: sfp-sfpplus1       # GPON-стик ODI от провайдера
 
-dns:
-  owned_domain: xionix.xyz
-  public_dns_hosting: Cloudflare
-  internal_zone: TBD         # поддомен xionix.xyz (вида home.xionix.xyz), только на домашнем DNS;
-                             # имя поддомена выбирается в дизайне (requirements, U10)
-  names: {}                  # имя -> адрес; заполняется после дизайна
+addressing:
+  supernet: 10.77.0.0/16     # всё домашнее; третий октет = VLAN ID
+  method: dhcp-reservation   # адрес каждого устройства закрепляется арендой DHCP на rb5009
+  exceptions:
+    - rb5009 — сам сервер DHCP, адреса заданы на нём
+    - home-assistant, интерфейс MAIN — статика без шлюза (иначе два маршрута по умолчанию)
+    - клиенты WireGuard — адрес задаётся в профиле клиента
 
 vlans:
   MAIN:
-    id: TBD
-    subnet: TBD
-    gateway: TBD
-    dhcp_pool: TBD
+    id: 10
+    subnet: 10.77.10.0/24
+    gateway: 10.77.10.1
+    dhcp_pool: 10.77.10.100-10.77.10.199
+    dns: 10.77.10.1
+    ntp: 10.77.10.1
+    domain: home.xionix.xyz
     purpose: компьютеры, телефоны, ноутбуки, сервер, админки устройств
+    ranges:                  # последний октет -> назначение
+      "1": роутер
+      "2-9": сетевое оборудование
+      "10-19": точки Wi-Fi
+      "20-49": сервер и сервисы
+      "50-99": закреплённые клиенты
+      "100-199": динамический пул
+      "200-254": резерв
   IOT:
-    id: TBD
-    subnet: TBD
-    gateway: TBD
-    dhcp_pool: TBD
+    id: 20
+    subnet: 10.77.20.0/24
+    gateway: 10.77.20.1
+    dhcp_pool: 10.77.20.200-10.77.20.249
+    dns: 10.77.20.1
+    ntp: 10.77.20.1
+    domain: home.xionix.xyz
     purpose: устройства умного дома; интернет закрыт по умолчанию, разрешается поимённо
+    internet_list: iot-internet   # список адресов на роутере; заполняется из аренд DHCP.
+                                  # Кому интернет разрешён — поле `internet: true` у устройства
+    ranges:                  # диапазоны — соглашение для читаемости; доступ решает список
+      "1": роутер
+      "2-9": резерв
+      "10-29": хабы (Home Assistant, SLZB)
+      "30-99": закреплённые устройства без интернета
+      "100-199": закреплённые устройства с интернетом
+      "200-249": динамический пул — новые устройства, без интернета
+      "250-254": резерв
 
 wifi:                        # requirements, U19, U29
+  country: BY                # Беларусь — страна для настроек радио (requirements, U39)
   main:
-    ssid: TBD                # новое имя, не как на старом роутере
-    vlan: MAIN
+    ssid: GS                 # владелец, 2026-12-15
+    vlan: MAIN               # в UniFi — нетегированная сеть (Default); в VLAN кладёт порт роутера
     bands: [2.4GHz, 5GHz]
+    security: WPA2/WPA3
   iot:
-    ssid: TBD                # новое имя
-    vlan: IOT
+    ssid: GS-IoT             # владелец, 2026-12-15
+    vlan: IOT                # в UniFi — сеть с VLAN ID из vlans.IOT.id, Third-party Gateway
     bands: [2.4GHz]
+    security: WPA2
+
+dns:
+  owned_domain: xionix.xyz
+  public_dns_hosting: Cloudflare
+  internal_zone: home.xionix.xyz
+  resolver: rb5009           # DNS для MAIN, IOT и клиентов VPN; пересылает наружу, без фильтрации
+  upstream: [1.1.1.1, 9.9.9.9]
+  mode: публичные записи в Cloudflare с серыми адресами (DNS only, без проксирования)
+  certificate: "*.home.xionix.xyz"   # Let's Encrypt, DNS-01 через Cloudflare; на reverse-proxy
+  # where: cloudflare — публичная запись; router — статическая копия на роутере, чтобы имя
+  # работало и без интернета.
+  records:
+    # веб-интерфейсы через reverse-proxy
+    "*.home.xionix.xyz":    {a: 10.77.10.24, where: [cloudflare]}
+    # в Cloudflare покрыто wildcard-записью
+    ha.home.xionix.xyz:     {a: 10.77.10.24, where: [router]}
+    # брокер MQTT для IoT-устройств
+    mqtt.home.xionix.xyz:   {a: 10.77.20.10, where: [cloudflare, router]}
+    rb5009.home.xionix.xyz: {a: 10.77.10.1, where: [cloudflare]}
+    crs310.home.xionix.xyz: {a: 10.77.10.2, where: [cloudflare]}
+    m7.home.xionix.xyz:     {a: 10.77.10.20, where: [cloudflare]}
+    proxy.home.xionix.xyz:  {a: 10.77.10.23, where: [cloudflare]}
+    pc.home.xionix.xyz:     {a: 10.77.10.50, where: [cloudflare]}
+    slzb.home.xionix.xyz:   {a: 10.77.20.11, where: [cloudflare]}
+    # endpoint WireGuard, указывает на белый IP
+    vpn-home.xionix.xyz:    {a: wan.public_ip, where: [cloudflare]}
+  web_names:                 # имя -> что открывает; обслуживает reverse-proxy
+    ha: home-assistant
+    pve: ninkear-m7
+    unifi: unifi-controller
+    router: rb5009
+    switch: crs310
 
 devices:
   rb5009:
     model: MikroTik RB5009UPr+S+IN
     role: роутер, PoE для точек Wi-Fi и SLZB-MR5U
     status: есть, ещё не в работе
-    psu: штатный             # мощность и запас PoE — TODO, сверить по документации (requirements, U31)
+    psu: штатный, 48 В 2 А (96 Вт)   # бюджет PoE ≈ 66–76 Вт (расчёт), потребители ≈ 55 Вт
     os: RouterOS
-    firmware: TODO
+    firmware: TODO           # при первом включении обновить до актуальной stable
     mac: TODO
-    ip: TBD
-    dns_name: TBD
+    ip: 10.77.10.1
+    ips: {MAIN: 10.77.10.1, IOT: 10.77.20.1, VPN: 10.77.99.1}
+    addressing: static       # сам сервер DHCP
+    dns_name: rb5009.home.xionix.xyz
+    web_name: router.home.xionix.xyz
     connected_to: провайдер через ether8 (см. wan)
-    ports:
+    ports:                   # vlan — VLAN без тега; tagged — VLAN с тегом
       ether1:                # 2.5G
         to: crs310/ether1
-        vlan: TBD
+        mode: trunk
+        vlan: —
+        tagged: [MAIN, IOT]
+        poe_out: false
       ether2:
         to: ap1
+        mode: hybrid
+        vlan: MAIN           # управление точкой и сеть GS
+        tagged: [IOT]        # сеть GS-IoT
         poe_out: true
-        vlan: TBD            # точка раздаёт Wi-Fi и для MAIN, и для IOT
       ether3:
         to: ap2
+        mode: hybrid
+        vlan: MAIN
+        tagged: [IOT]
         poe_out: true
-        vlan: TBD
       ether4:
         to: ap3
+        mode: hybrid
+        vlan: MAIN
+        tagged: [IOT]
         poe_out: true
-        vlan: TBD
       ether5:
         to: ap4
+        mode: hybrid
+        vlan: MAIN
+        tagged: [IOT]
         poe_out: true
-        vlan: TBD
       ether6:
         to: slzb-mr5u
-        poe_out: true
+        mode: access
         vlan: IOT
+        poe_out: true
       ether7:
         to: свободен
+        mode: access
         vlan: MAIN
-      ether8:
-        to: провайдер (WAN)  # до перехода на GPON-стик
         poe_out: false
+      ether8:
+        to: провайдер (WAN)  # до перехода на GPON-стик; затем порт уходит под MAIN
+        mode: routed         # вне bridge
         vlan: —
+        poe_out: false
       sfp-sfpplus1:
         to: свободен         # в будущем GPON-стик ODI (WAN)
+        mode: routed         # вне bridge
         vlan: —
 
   crs310:
     model: MikroTik CRS310-8G+2S+IN
     role: свитч
     status: есть, ещё не в работе
-    os: RouterOS
-    firmware: TODO
+    os: RouterOS             # не SwOS: нужны SSH и текстовая выгрузка (requirements, U30)
+    firmware: TODO           # при первом включении обновить до актуальной stable
     mac: TODO
-    ip: TBD
-    dns_name: TBD
+    ip: 10.77.10.2
+    addressing: dhcp-reservation   # DHCP-клиент на VLAN-интерфейсе MAIN
+    dns_name: crs310.home.xionix.xyz
+    web_name: switch.home.xionix.xyz
     connected_to: rb5009/ether1
-    ports:
+    ports:                   # все медные порты 2.5G, SFP+ — 10G
       ether1:
         to: rb5009/ether1
-        vlan: TBD
+        mode: trunk
+        vlan: —
+        tagged: [MAIN, IOT]
       ether2:
         to: ninkear-m7
-        vlan: MAIN           # без тега
-        tagged: [IOT]        # для второго интерфейса Home Assistant (requirements, U2)
+        mode: hybrid
+        vlan: MAIN           # без тега: сам Proxmox и гости в MAIN
+        tagged: [IOT]        # интерфейс Home Assistant в IOT (requirements, U2)
       ether3:
         to: pc
+        mode: access
         vlan: MAIN
-      ether4: {to: свободен, vlan: MAIN}
-      ether5: {to: свободен, vlan: MAIN}
-      ether6: {to: свободен, vlan: MAIN}
-      ether7: {to: свободен, vlan: MAIN}
-      ether8: {to: свободен, vlan: MAIN}
-      sfp-sfpplus1: {to: свободен, vlan: MAIN}   # «остальные порты — под MAIN»
-      sfp-sfpplus2: {to: свободен, vlan: MAIN}
+      ether4: {to: свободен, mode: access, vlan: MAIN}
+      ether5: {to: свободен, mode: access, vlan: MAIN}
+      ether6: {to: свободен, mode: access, vlan: MAIN}
+      ether7: {to: свободен, mode: access, vlan: MAIN}
+      ether8: {to: свободен, mode: access, vlan: MAIN}
+      sfp-sfpplus1: {to: свободен, mode: access, vlan: MAIN}   # «остальные порты — под MAIN»
+      sfp-sfpplus2: {to: свободен, mode: access, vlan: MAIN}
 
   ap1: &ap
     model: Ubiquiti U7 Lite
@@ -137,44 +229,56 @@ devices:
     status: есть, ещё не в работе   # на первом этапе подключаются 1–2 точки из 4 — какие, TODO
     firmware: TODO
     mac: TODO
-    ip: TBD
-    dns_name: TBD
-    power: PoE от rb5009
+    vlan: MAIN               # управление точкой — в MAIN, без тега
+    addressing: dhcp-reservation
+    power: PoE от rb5009     # до 13 Вт на точку
+    uplink: 1 Гбит/с         # порт точки 2.5GbE, порты ether2–5 роутера гигабитные
+    ip: 10.77.10.11
     connected_to: rb5009/ether2
   ap2:
     <<: *ap
+    ip: 10.77.10.12
     connected_to: rb5009/ether3
   ap3:
     <<: *ap
+    ip: 10.77.10.13
     connected_to: rb5009/ether4
   ap4:
     <<: *ap
+    ip: 10.77.10.14
     connected_to: rb5009/ether5
 
   slzb-mr5u:
     model: SMLIGHT SLZB-MR5U
-    role: Zigbee/Thread-шлюз
+    role: Zigbee-координатор (радио 1) и Thread border router (радио 2)
     status: есть
-    firmware: TODO
+    firmware: TODO           # border router на устройстве: в 3.4.7 помечен beta, в 3.5.0 — нет
     mac: TODO
-    ip: TBD
-    dns_name: TBD
+    ip: 10.77.20.11
+    addressing: dhcp-reservation
+    dns_name: slzb.home.xionix.xyz
     vlan: IOT
     internet: true           # обновление прошивок (requirements, U21)
-    power: PoE от rb5009     # requirements, U23
+    power: PoE от rb5009     # 802.3af (requirements, U23); потребление в ваттах не опубликовано
     connected_to: rb5009/ether6
 
   ninkear-m7:
     model: Ninkear M7
-    role: сервер Proxmox (на нём Home Assistant)
+    cpu: AMD Ryzen 5 7430U   # владелец, 2026-12-15
+    ram: 16 GB
+    disk: 512 GB SSD
+    nics: 1 × Ethernet 2.5G; Wi-Fi и Bluetooth (не используются)
+    role: сервер Proxmox (на нём Home Assistant и сервисы)
     status: есть
     os: Proxmox VE
     firmware: TODO           # версия Proxmox VE
     mac: TODO
-    ip: TBD
-    dns_name: TBD
+    ip: 10.77.10.20
+    addressing: dhcp-reservation   # запасной вариант — тот же адрес статикой на хосте
+    dns_name: m7.home.xionix.xyz
+    web_name: pve.home.xionix.xyz
     vlan: MAIN               # без тега: сам Proxmox
-    tagged: [IOT]            # для второго интерфейса Home Assistant
+    tagged: [IOT]            # для интерфейса Home Assistant в IOT
     uptime: 24/7
     connected_to: crs310/ether2
 
@@ -184,8 +288,9 @@ devices:
     status: есть
     wake_on_lan: нужен        # будить из отъезда (requirements, U18)
     mac: TODO
-    ip: TBD
-    dns_name: TBD
+    ip: 10.77.10.50
+    addressing: dhcp-reservation
+    dns_name: pc.home.xionix.xyz
     vlan: MAIN
     connected_to: crs310/ether3
 
@@ -195,18 +300,22 @@ devices:
     status: есть
     firmware: TODO
     mac: TODO
-    ip: TBD
-    dns_name: TBD
+    ip: 10.77.20.100
+    addressing: dhcp-reservation
     vlan: IOT
-    internet: true           # работает через своё облако/приложение (requirements, U21)
-    connected_to: Wi-Fi (сеть IOT)
+    internet: true           # сейчас работает через своё облако (requirements, U21)
+    planned: отправка данных в локальный MQTT-брокер (mqtt.home.xionix.xyz); настройка
+             приходит на датчик через облако Qingping — после неё проверить, можно ли
+             забрать интернет
+    connected_to: Wi-Fi (сеть GS-IoT)
 
   old-router:
-    model: TODO
+    model: TP-Link TL-WR840N # класс N300 (requirements, U38)
     role: действующий роутер, сейчас раздаёт интернет; с него переезжаем (requirements, U15)
     status: в работе, будет выведен
-    ip: TODO
-    subnet: TODO             # нынешняя домашняя подсеть
+    wan: DHCP по Ethernet от провайдера, белый IP сейчас на нём
+    ip: 192.168.0.1          # веб-интерфейс http://192.168.0.1/
+    subnet: 192.168.0.0/24   # по адресу роутера; маска — заводская, сверить перед переездом
 
 # Клиенты без закреплённого порта
 wifi_clients:
@@ -220,40 +329,85 @@ readonly_access:
   method: SSH по ключу, пользователь только для чтения
   from: компьютер, на котором запускается Claude Code
   devices: [rb5009, crs310]
+  group_policy: [read, ssh]  # своя группа; встроенная read включает reboot и sensitive
   user: TBD                  # ещё не заведён
 
 services:
   dhcp:
     host: rb5009
   dns:
-    host: rb5009             # внутренние имена + пересылка наружу, без фильтрации рекламы
+    host: rb5009             # кэш и пересылка наружу (dns.upstream), без фильтрации рекламы
+  ntp:
+    host: rb5009             # сервер времени для MAIN и IOT; NTP-запросы из IOT наружу — на роутер
   wireguard-server:
     host: rb5009             # доступ в домашнюю сеть извне
-    endpoint: TBD
-    peers: TODO              # только устройства владельца: телефон, макбук и т. п. (requirements, U22)
+    listen_port: 32123/udp
+    endpoint: vpn-home.xionix.xyz:32123
+    subnet: 10.77.99.0/24
+    address: 10.77.99.1
+    client_addresses: 10.77.99.11 и далее, по одному /32 на клиента
+    client_dns: 10.77.99.1   # в обоих профилях
+    profiles:
+      home: {allowed_ips: 10.77.0.0/16}   # только домашние подсети
+      full: {allowed_ips: 0.0.0.0/0}      # весь трафик через дом
+    keys: создаются на клиенте; на роутере только публичные
+    peers: []                # клиентов пока нет, владелец добавит позже (requirements, U22)
   home-assistant:
-    host: ninkear-m7         # гость Proxmox
+    host: ninkear-m7
+    guest: VM (Home Assistant OS)
     status: ещё не установлен или не настроен (requirements, U16)
-    vlans: [MAIN, IOT]       # интерфейсы в обеих сетях
-    ip: TBD
-    dns_name: TBD
+    interfaces:
+      IOT:                   # основной: маршрут по умолчанию, Matter и Thread
+        ip: 10.77.20.10
+        addressing: dhcp-reservation
+        internet: true       # в списке iot-internet: обновления и облачные интеграции HA
+        ipv6: auto
+      MAIN:                  # reverse-proxy, Wake-on-LAN, обнаружение устройств MAIN
+        ip: 10.77.10.21
+        addressing: static, без шлюза
+        ipv6: disabled
+    web_name: ha.home.xionix.xyz   # HTTPS на reverse-proxy, до HA — HTTP на порт 8123
+    mqtt:
+      broker: приложение Mosquitto в Home Assistant
+      dns_name: mqtt.home.xionix.xyz
+      ip: 10.77.20.10
+      port: 1883/tcp         # с логином и паролем
+  zigbee:
+    host: slzb-mr5u          # радио 1
+    endpoint: 10.77.20.11:6638/tcp
+  thread-border-router:
+    host: slzb-mr5u          # радио 2, border router на самом устройстве
+    rest: 10.77.20.11:8080/tcp   # без пароля; в белом списке — адрес Home Assistant в IOT
+    nat64: false
   unifi-controller:
-    host: ninkear-m7         # гость Proxmox
-    ip: TBD
-    dns_name: TBD
+    host: ninkear-m7
+    guest: VM (Debian 13, UniFi OS Server)
+    ip: 10.77.10.22
+    addressing: dhcp-reservation
+    web_name: unifi.home.xionix.xyz
+    web_port: TODO           # 11443 или 11143 — источники Ubiquiti расходятся, проверить
   wireproxy:
-    host: ninkear-m7         # гость Proxmox; HTTP-прокси в NordVPN по WireGuard
+    host: ninkear-m7
+    guest: LXC
+    ip: 10.77.10.23
+    addressing: dhcp-reservation
+    dns_name: proxy.home.xionix.xyz
     access: MAIN и клиенты WireGuard, без пароля
-    protocols: [HTTP, SOCKS5]
+    ports: {http: 3128/tcp, socks5: 1080/tcp}
     exits: 1                 # один выход в NordVPN
-    ip: TBD
-    dns_name: TBD
   reverse-proxy:
-    host: ninkear-m7         # гость Proxmox; HTTPS с сертификатами Let's Encrypt через DNS домена
-    ip: TBD
-    dns_name: TBD
+    host: ninkear-m7
+    guest: LXC (Caddy с модулем Cloudflare)
+    ip: 10.77.10.24
+    addressing: dhcp-reservation
+    ports: {https: 443/tcp, http: 80/tcp}   # 80 — только перенаправление на HTTPS
+    certificate: "*.home.xionix.xyz"
   sunshine:
     host: pc
+  backups:
+    routeros_text: devices/<имя>/ в git, через scripts/snapshot.sh
+    routeros_full: вручную при закрытии этапа, с паролем, вне git
+    proxmox_guests: vzdump на локальный SSD ninkear-m7   # решение владельца; внешнего диска нет
 
 # Появится позже (docs/requirements.md, раздел 5)
 planned:
@@ -266,3 +420,5 @@ planned:
   - what: ТВ, PlayStation и т. п.
     vlan: TBD                # MAIN или IOT — решается, когда появятся (requirements, U20)
     connected_to: TBD
+  - what: внешний диск для бэкапов гостей Proxmox
+    connected_to: ninkear-m7
