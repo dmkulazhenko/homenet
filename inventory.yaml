@@ -8,12 +8,14 @@
 # Источники на 2026-12-15: слова владельца (docs/requirements.md и ответы 2026-12-15) и
 # утверждённый дизайн (docs/design.md, причины — docs/decisions.md).
 #
-# ВАЖНО: адреса, VLAN и режимы портов ниже — целевой план. На устройствах ещё ничего не
-# настроено и с них ничего не снималось. Имена интерфейсов (ether1, sfp-sfpplus1 …) —
-# умолчания RouterOS, сверить с первой выгрузкой.
+# ВАЖНО: адреса, VLAN и режимы портов ниже — целевой план. Применено пока только то, что
+# сделано на этапе 3: RB5009 обновлён и работает на стартовой конфигурации стенда (WAN на
+# ether8 за старым роутером, setup-сеть на ether7) — выгрузка в devices/rb5009/. VLAN, bridge,
+# DHCP домашних сетей и остальное ещё не настроены. Имена интерфейсов RB5009 сверены
+# с выгрузкой 2026-12-15; у CRS310 — умолчания RouterOS, сверить с его первой выгрузкой.
 
 updated: 2026-12-15
-state: целевой план, на устройствах не применён
+state: целевой план; применён этап 3 (стартовая конфигурация RB5009 в стенде)
 
 wan:
   type: dhcp
@@ -24,6 +26,9 @@ wan:
   speed: до 1 Гбит/с         # requirements, U28
   upstream: Ethernet от провайдера напрямую, без роутера или ONT провайдера   # владелец, 2026-12-15
   holder_now: old-router     # фактически сейчас кабель провайдера в старом роутере, белый IP на нём
+  stand:                     # ВРЕМЕННО, до этапа 13: RB5009 стоит за старым роутером
+    uplink: rb5009/ether8 -> LAN-порт old-router
+    address: 192.168.0.109/24   # аренда DHCP старого роутера, снято 2026-12-15; может смениться
   now:                       # целевое состояние до GPON-стика
     device: rb5009
     port: ether8             # requirements, U25; вне bridge
@@ -38,6 +43,22 @@ addressing:
     - rb5009 — сам сервер DHCP, адреса заданы на нём
     - home-assistant, интерфейс MAIN — статика без шлюза (иначе два маршрута по умолчанию)
     - клиенты WireGuard — адрес задаётся в профиле клиента
+
+# ВРЕМЕННО, до этапа 12 (decisions, П2): сеть управления на время сборки стенда. Вне домашнего
+# префикса, чтобы остатки легко находились. Выбрано владельцем 2026-12-15; на RB5009 применено
+# 2026-12-15 по guides/03-rb5009-first-boot.md. На устройстве всё временное помечено
+# комментарием "setup: temporary, remove at stage 12".
+setup_net:
+  temporary: true
+  remove_at: этап 12
+  subnet: 192.168.77.0/24
+  gateway: 192.168.77.1      # rb5009, setup-порт
+  dhcp_pool: 192.168.77.100-192.168.77.199
+  dns: 192.168.77.1
+  interface_list: SETUP      # список интерфейсов на rb5009
+  ports:
+    rb5009: ether7           # вне bridge; по дизайну порт уйдёт в MAIN (этап 12)
+    crs310: TBD              # выбирается на этапе 4; предложение из П2 — ether8
 
 vlans:
   MAIN:
@@ -126,17 +147,24 @@ devices:
   rb5009:
     model: MikroTik RB5009UPr+S+IN
     role: роутер, PoE для точек Wi-Fi и SLZB-MR5U
-    status: есть, ещё не в работе
-    psu: штатный, 48 В 2 А (96 Вт)   # бюджет PoE ≈ 66–76 Вт (расчёт), потребители ≈ 55 Вт
+    status: в стенде за старым роутером, стартовая конфигурация (этап 3)
+    psu: штатный, 48 В 2 А (96 Вт)   # на разъёме jack 49,2 В (снято 2026-12-15)
+    poe_budget: 76 W         # psu1-poe-out-max-power: 96 Вт блок минус 20 Вт на плату; снято
+                             # с устройства 2026-12-15. Потребители по расчёту ≈ 55 Вт
     os: RouterOS
-    firmware: TODO           # при первом включении обновить до актуальной stable
-    mac: TODO
+    firmware: 7.25.3         # RouterOS stable и RouterBOOT, обновлено 2026-12-15
+    serial: HN20BXMKR3C
+    timezone: Europe/Minsk   # из выгрузки 2026-12-15; гайдом не задавался
+    device_mode: home        # решение владельца — оставить (decisions); снято 2026-12-15; выключены scheduler, fetch, sniffer, email,
+                             # bandwidth-test, romon, socks, proxy, hotspot, zerotier, container
+    mac: 38:32:7A:55:A6:C5   # ether1; дальше по порядку: ether2 …:C6 — ether8 …:CC,
+                             # sfp-sfpplus1 …:CD (снято 2026-12-15)
     ip: 10.77.10.1
     ips: {MAIN: 10.77.10.1, IOT: 10.77.20.1, VPN: 10.77.99.1}
     addressing: static       # сам сервер DHCP
     dns_name: rb5009.home.xionix.xyz
     web_name: router.home.xionix.xyz
-    connected_to: провайдер через ether8 (см. wan)
+    connected_to: провайдер через ether8 (см. wan); в стенде — ether8 в LAN old-router
     ports:                   # vlan — VLAN без тега; tagged — VLAN с тегом
       ether1:                # 2.5G
         to: crs310/ether1
@@ -178,6 +206,7 @@ devices:
         mode: access
         vlan: MAIN
         poe_out: false
+        temporary: setup-порт вне bridge до этапа 12 (см. setup_net)
       ether8:
         to: провайдер (WAN)  # до перехода на GPON-стик; затем порт уходит под MAIN
         mode: routed         # вне bridge
@@ -283,7 +312,8 @@ devices:
     connected_to: crs310/ether2
 
   pc:
-    model: TODO
+    model: самосборный, материнская плата Gigabyte Z790 A PRO X WIFI7   # снято с ПК, 2026-12-15
+    nic: enp4s0, Realtek RTL8126 5GbE (встроенная)   # снято с ПК, 2026-12-15
     role: основной компьютер (на нём Sunshine); рабочий компьютер владельца
     os: Manjaro Linux         # из окружения Claude Code, 2026-12-15
     claude_code: true         # на нём запускается Claude Code, с него идёт SSH-доступ к
@@ -291,12 +321,13 @@ devices:
                               # (владелец, 2026-12-15)
     status: есть
     wake_on_lan: нужен        # будить из отъезда (requirements, U18)
-    mac: TODO
+    mac: 10:ff:e0:2e:11:d9    # enp4s0; снято с ПК, 2026-12-15
     ip: 10.77.10.50
+    ip_now: 192.168.0.101     # аренда DHCP старого роутера, линк 100 Мбит/с (2026-12-15)
     addressing: dhcp-reservation
     dns_name: pc.home.xionix.xyz
     vlan: MAIN
-    connected_to: crs310/ether3   # целевой порт; сейчас ПК в старой сети
+    connected_to: crs310/ether3   # целевой порт; сейчас ПК в старой сети, кабелем в old-router
 
   macbook:
     model: MacBook            # точная модель — TODO
@@ -330,7 +361,8 @@ devices:
     status: в работе, будет выведен
     wan: DHCP по Ethernet от провайдера, белый IP сейчас на нём
     ip: 192.168.0.1          # веб-интерфейс http://192.168.0.1/
-    subnet: 192.168.0.0/24   # по адресу роутера; маска — заводская, сверить перед переездом
+    mac: e0:d3:62:a7:01:f8   # LAN-сторона; из таблицы соседей основного ПК, 2026-12-15
+    subnet: 192.168.0.0/24   # маска /24 подтверждена арендой основного ПК, 2026-12-15
 
 # Клиенты без закреплённого порта
 wifi_clients:
