@@ -77,6 +77,7 @@ add address=10.77.10.20 comment=ninkear-m7 mac-address=E0:51:D8:20:9E:CA \
     server=main
 add address=10.77.10.22 comment=unifi-controller mac-address=\
     BC:24:11:77:10:22 server=main
+add address=10.77.10.11 comment=ap1 mac-address=74:F9:2C:BE:0C:FF server=main
 /ip dns
 set allow-remote-requests=yes servers=1.1.1.1,9.9.9.9
 /ip firewall filter

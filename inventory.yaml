@@ -9,24 +9,25 @@
 # утверждённый дизайн (docs/design.md, причины — docs/decisions.md).
 #
 # ВАЖНО: адреса, VLAN и режимы портов ниже — целевой план. Применено пока только то, что
-# сделано на этапах 3–10: RB5009 и CRS310 обновлены и работают в стенде — RB5009: WAN на ether8
+# сделано на этапах 3–11: RB5009 и CRS310 обновлены и работают в стенде — RB5009: WAN на ether8
 # за старым роутером, setup-сеть на ether7, bridge с VLAN filtering на ether1–ether6, шлюзы
 # и DHCP MAIN и IOT, NTP, PoE по портам, firewall и NAT по дизайну, сервисы управления
 # (этап 7); CRS310: bridge с VLAN filtering, trunk к роутеру, адрес управления арендой в MAIN,
 # сервисы управления, setup-порт ether8 (этап 8); на обоих — вход по SSH-ключам
 # и пользователь только для чтения; сервер Proxmox включён в crs310/ether2, хост — в MAIN
 # с адресом по аренде, bridge VLAN-aware (этап 9); на сервере — VM контроллера UniFi
-# (этап 10). Выгрузки — devices/rb5009/, devices/crs310/, devices/ninkear-m7/, обновляются
+# (этап 10); первая точка Wi-Fi (ap1) в rb5009/ether2 раздаёт сети GS и GS-IoT (этап 11).
+# Выгрузки — devices/rb5009/, devices/crs310/, devices/ninkear-m7/, обновляются
 # scripts/snapshot.sh. Остальные сервисы на сервере (кроме тестовой VM Home Assistant), точки
-# Wi-Fi и остальное ещё не подключены. Имена интерфейсов сверены
+# ap2–ap4 и остальное ещё не подключены. Имена интерфейсов сверены
 # с выгрузками 2026-12-15.
 
 updated: 2026-12-15
-state: целевой план; применены этапы 3–10 (стартовая конфигурация RB5009 и CRS310 в стенде,
+state: целевой план; применены этапы 3–11 (стартовая конфигурация RB5009 и CRS310 в стенде,
        SSH по ключам, scripts/snapshot.sh; на RB5009 — VLAN, шлюзы, DHCP, NTP, PoE по портам,
        firewall, NAT и сервисы управления; на CRS310 — VLAN, trunk, адрес в MAIN, сервисы
        управления; основной ПК — в MAIN; сервер Proxmox — в MAIN, bridge VLAN-aware; VM
-       контроллера UniFi)
+       контроллера UniFi; первая точка Wi-Fi, сети GS и GS-IoT)
 
 wan:
   type: dhcp
@@ -146,16 +147,27 @@ vlans:
       "200-249": динамический пул — новые устройства, без интернета
       "250-254": резерв
 
+# Применено на этапе 11 (guides/11-wifi-first-aps.md), 2026-12-15: обе сети созданы
+# в контроллере и раздаются точкой ap1; настройки сетей — таблица в шаге 6 гайда (названия
+# Network 11) и docs/design.md, «Wi-Fi». Клиент GS получает адрес из пула MAIN, клиент GS-IoT —
+# из динамического пула IOT (аренды на rb5009, 2026-12-15).
 wifi:                        # requirements, U19, U29
-  country: BY                # Беларусь — страна для настроек радио (requirements, U39)
+  country: BY                # Беларусь — страна для настроек радио (requirements, U39);
+                             # в контроллере — Settings → WiFi → Channel Plan → Country/Region
+  radio: профиль Conservative (по умолчанию) — 2,4 ГГц 20 МГц, 5 ГГц 40 МГц; на 2,4 ГГц
+         разрешены каналы 1, 6, 11; на 5 ГГц без DFS в Беларуси — только 36–48; DFS выключен;
+         канал и мощность — Auto (на экране владельца 2026-12-15 — каналы 11 и 36)
+  passwords: у владельца, вне git
   main:
     ssid: GS                 # владелец, 2026-12-15
-    vlan: MAIN               # в UniFi — нетегированная сеть (Default); в VLAN кладёт порт роутера
+    vlan: MAIN               # в UniFi — нетегированная сеть Default (в списке сетей Wi-Fi —
+                             # Native Network, метка «VLAN 1»); в VLAN кладёт порт роутера
     bands: [2.4GHz, 5GHz]
     security: WPA2/WPA3
   iot:
     ssid: GS-IoT             # владелец, 2026-12-15
-    vlan: IOT                # в UniFi — сеть с VLAN ID из vlans.IOT.id, Third-party Gateway
+    vlan: IOT                # в UniFi — сеть IOT с VLAN ID из vlans.IOT.id, Third-party
+                             # Gateway; DHCP Guarding у неё выключен (decisions, этап 11)
     bands: [2.4GHz]
     security: WPA2
 
@@ -381,27 +393,56 @@ devices:
   ap1: &ap
     model: Ubiquiti U7 Lite
     role: точка Wi-Fi
-    status: есть, ещё не в работе   # на первом этапе подключаются 1–2 точки из 4 — какие, TODO
-    firmware: TODO
-    mac: TODO
+    status: в работе с этапа 11   # включена, аренда закреплена и bound, имя хоста в аренде —
+                             # ap1 (снято с rb5009 2026-12-15); принята контроллером, раздаёт
+                             # GS и GS-IoT. Точки одинаковые, именем становится порт: первая —
+                             # в rb5009/ether2 (ap1); guides/11-wifi-first-aps.md. Якорь &ap —
+                             # вся эта запись: своё у ap2–ap4 задаётся у них явно
+    platform: UAPA693        # код модели в UniFi (sysid a693); минимальная прошивка для
+                             # приёмки 7.0.0 (static.ui.com, 2026-12-15)
+    firmware: 8.8.16         # обновлена 2026-12-15 файлом с pc (заводская была 7.2.3);
+                             # владелец, 2026-12-15. Способ — runbooks/unifi-updates.md
+    firmware_stable: 8.8.16+20189   # актуальная stable на 2026-12-15 (fw-update.ubnt.com,
+                             # выпущена 2026-12-07); файл — на fw-download.ubnt.com, 43 МБ,
+                             # SHA-256 5718b3f0…cfe915 (целиком — в гайде этапа 11). Скачивается
+                             # только через прокси, см. services.unifi-controller.geo_block
+    mac: 74:F9:2C:BE:0C:FF   # из таблицы bridge и аренды на rb5009, 2026-12-15
     vlan: MAIN               # управление точкой — в MAIN, без тега
     addressing: dhcp-reservation
     power: PoE от rb5009     # до 13 Вт на точку
     uplink: 1 Гбит/с         # порт точки 2.5GbE, порты ether2–5 роутера гигабитные
     ip: 10.77.10.11
     connected_to: rb5009/ether2
+    link: 1 Гбит/с           # rb5009/ether2, 2026-12-15
+    poe: 5,6 Вт              # 48,4 В, 117 мА, с двумя сетями и парой клиентов; до создания
+                             # сетей — 5,1 Вт (rb5009, 2026-12-15). В расчёте бюджета — 13 Вт
   ap2:
     <<: *ap
     ip: 10.77.10.12
     connected_to: rb5009/ether3
+    status: есть, ещё не в работе
+    firmware: TODO
+    mac: TODO
+    link: TODO
+    poe: TODO
   ap3:
     <<: *ap
     ip: 10.77.10.13
     connected_to: rb5009/ether4
+    status: есть, ещё не в работе
+    firmware: TODO
+    mac: TODO
+    link: TODO
+    poe: TODO
   ap4:
     <<: *ap
     ip: 10.77.10.14
     connected_to: rb5009/ether5
+    status: есть, ещё не в работе
+    firmware: TODO
+    mac: TODO
+    link: TODO
+    poe: TODO
 
   slzb-mr5u:
     model: SMLIGHT SLZB-MR5U
@@ -472,6 +513,8 @@ devices:
     local_proxy: wireproxy на 127.0.0.1:25345   # через него ходит Claude Code (HTTPS_PROXY);
                               # снято с ПК 2026-12-15
     tools: go-yq 4.54.1 (yq) — нужен scripts/ros.sh и scripts/snapshot.sh; поставлен 2026-12-15
+    firewall: нет — ufw установлен, но выключен (ENABLED=no); временный HTTP-сервер на pc
+              (порт 8011) с сервера Proxmox отвечает. Проверено 2026-12-15
     mirrors_note: mirrors.manjaro.org и mirrors2.manjaro.org (единственные в mirrorlist) с ПК
                   напрямую не отвечают по TCP 80/443, ping проходит; через local_proxy и на
                   других зеркалах (mirror.datacenter.by, ftp.gwdg.de) всё работает. Причина не
@@ -500,8 +543,8 @@ devices:
     mac: 00:E0:4C:68:00:9D    # Ethernet-адаптер (префикс Realtek); из аренды DHCP на rb5009,
                               # 2026-12-15
     mac_wifi: 80:d1:ce:03:29:c6   # аппаратный MAC Wi-Fi (networksetup), владелец, 2026-12-15.
-                              # В сети Wi-Fi macOS может показывать другой, частный адрес —
-                              # сверить при подключении к GS (этап 11)
+                              # В арендах Wi-Fi этапа 11 этого адреса не было: клиенты GS
+                              # и GS-IoT приходили с частными адресами (2026-12-15)
     ethernet_link: на этапе 6 адаптер поднимал линк 100 Мбит/с в ether1, ether2 и ether6 rb5009
                    (журнал роутера, 2026-12-15); на этапах 3–4 в ether7 — 1 Гбит/с. Причина не
                    выяснена — вероятно, другой патч-корд
@@ -668,8 +711,8 @@ services:
   unifi-controller:
     host: ninkear-m7
     guest: VM (Debian 13, UniFi OS Server)
-    status: работает с этапа 10 (guides/10-unifi-controller.md), применено и снято 2026-12-15.
-            Точки ещё не подключались — этап 11
+    status: работает с этапа 10 (guides/10-unifi-controller.md); с этапа 11 управляет точкой
+            ap1 — она нашлась сама, без set-inform (владелец, 2026-12-15)
     vmid: 122                # 100 + последний октет адреса MAIN; выбрано на этапе 10
     name: unifi-controller   # имя VM и имя хоста в Debian; оно же — комментарий аренды на rb5009
     mac: BC:24:11:77:10:22   # задан вручную (префикс Proxmox), virtio, vmbr0 без тега
@@ -681,8 +724,16 @@ services:
     ssh: с pc — имя unifi в ~/.ssh/config, пользователь debian, ключ ~/.ssh/xio-pc; пароля нет
          (консоль — qm guest passwd и qm terminal с хоста). Пользователя claude в VM нет —
          Claude проверяет контроллер снаружи
-    version: UniFi OS Server 6.0.24, Network 10.6.109 (из комплекта; владелец, 2026-12-15).
-             U7 Lite требует Network 9.0.114+. На Network 11 не обновлялись
+    version: UniFi OS Server 6.0.24, Network 11.1.61 (владелец, 2026-12-15). Network обновлён
+             на этапе 11 вручную с 10.6.109 из комплекта — пакетами .deb внутри контейнера
+             (runbooks/unifi-updates.md), потому что кнопка обновления упирается в geo_block.
+             U7 Lite требует Network 9.0.114+
+    auto_update: выключено на этапе 11 — и UniFi OS Server, и Network, и устройства (по гайду,
+                 со слов владельца); по умолчанию было Weekly, понедельник 5:00
+    container: podman под пользователем uosserver; команда внутри контейнера с pc — функция
+               uos из runbooks/unifi-updates.md (проверено 2026-12-15)
+    networks: Default (нетегированная, Third-party Gateway) и IOT (VLAN 20, Third-party
+              Gateway, DHCP Guarding выключен)
     console_name: homenet    # имя контроллера, задано в мастере
     account: локальная учётная запись администратора, без учётной записи UI; Remote Management
              выключен. Снаружи видно (GET /api/system без входа, 2026-12-15) — cloudConnected,
@@ -696,13 +747,17 @@ services:
     geo_block: с домашнего адреса fw-download.ubnt.com, unifi.ui.com и apt.artifacts.ui.com
                отвечают 451 (региональное ограничение), через NordVPN открываются;
                fw-update.ubnt.com и account.ui.com отвечают напрямую. Проверено с pc 2026-12-15.
-               Установщик скачан на pc через local_proxy и скопирован в VM
+               Установщик скачан на pc через local_proxy и скопирован в VM. Прошивки
+               точек и пакеты приложений лежат на том же fw-download.ubnt.com — из
+               интерфейса не обновить ни точки, ни Network; способ — файлы с pc по HTTP
+               (этап 11, runbooks/unifi-updates.md). dl.ui.com и static.ui.com отвечают
+               напрямую (проверено 2026-12-15)
     ip: 10.77.10.22          # аренда на rb5009 закреплена за MAC; получен 2026-12-15
     addressing: dhcp-reservation
     web_name: unifi.home.xionix.xyz
     web: https://10.77.10.22:11443/   # сертификат самоподписанный
     web_port: 11443          # проверено 2026-12-15; 11143 из статей Ubiquiti не слушается
-    ports: {inform: 8080/tcp, discovery: 10001/udp, stun: 3478/udp}   # для этапа 11; 8080
+    ports: {inform: 8080/tcp, discovery: 10001/udp, stun: 3478/udp}   # 8080
                              # с pc отвечает (HTTP 400 на пустой запрос), UDP — по выводу
                              # шага 3 гайда, принято со слов владельца
   wireproxy:

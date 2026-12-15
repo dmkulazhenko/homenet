@@ -141,10 +141,13 @@ PoE:
   для IoT-устройств; изоляция и фильтрация multicast, кроме того, ломают mDNS и Matter.
 - Конфигурация рассчитана сразу на четыре точки (R5).
 - Страна для настроек радио — `wifi.country`; от неё зависят разрешённые каналы и мощность.
+- В Network 11 часть настроек называется иначе (Multicast Enhancement — Multicast to Unicast,
+  Multicast and Broadcast Control — Multicast Filtering); соответствие — таблица в шаге 6
+  `guides/11-wifi-first-aps.md`.
 
 Контроллер — UniFi OS Server в отдельной VM на Proxmox (`services.unifi-controller`):
 
-- стоит в MAIN, в одном L2 с точками — точки находят его сами;
+- стоит в MAIN, в одном L2 с точками — точки находят его сами (проверено на этапе 11);
 - учётная запись локальная; удалённое управление через облако UI не нужно — есть WireGuard;
 - при выключенном контроллере точки продолжают работать с последней конфигурацией;
 - веб-интерфейс — HTTPS на порту `services.unifi-controller.web_port`; установка без учётной
@@ -373,9 +376,9 @@ wireproxy в отдельном контейнере на Proxmox (`services.wir
   продублированные на роутере. См. «DNS».
 - **Бэкапы гостей Proxmox лежат на том же SSD**, что и сами гости. См. «Бэкапы».
 - **Серверы загрузок Ubiquiti закрыты для домашнего адреса** (ответ `451`, региональное
-  ограничение; `inventory.yaml`, `services.unifi-controller.geo_block`). Установщик контроллера
-  скачивался через NordVPN; как обновлять контроллер и прошивки точек — решается на этапе 11
-  (`docs/plan.md`).
+  ограничение; `inventory.yaml`, `services.unifi-controller.geo_block`). Из интерфейса
+  контроллера не обновляются ни точки, ни Network; автообновление выключено, обновления —
+  вручную файлами, скачанными через прокси (`runbooks/unifi-updates.md`, решения этапа 11).
 - **Device-mode RB5009 — `home`** (решение владельца, `docs/decisions.md`): выключены scheduler,
   fetch, sniffer и др., полный список — `inventory.yaml`, `devices.rb5009.device_mode`.
   Понадобятся — сначала менять device-mode с подтверждением кнопкой на корпусе.
@@ -392,7 +395,7 @@ wireproxy в отдельном контейнере на Proxmox (`services.wir
 | PoE RB5009 | 802.3af/at на 8 портах; блок 48 В 2 А; до 440 мА на порт; плата резервирует себе 20 Вт | mikrotik.com, manual.mikrotik.com |
 | CRS310 | 8 × 2.5G, 2 × SFP+ 10G; чип 98DX226S; PoE нет; один вентилятор; RouterOS 7 или SwOS | mikrotik.com |
 | Multicast на CRS310 | при IGMP snooping с querier отбрасывается весь неизвестный multicast | manual.mikrotik.com |
-| U7 Lite | PoE, до 13 Вт; порт 2.5GbE; 2,4 и 5 ГГц; UniFi Network 9.0.114 и новее | techspecs.ui.com |
+| U7 Lite | PoE, до 13 Вт; порт 2.5GbE; 2,4 и 5 ГГц; UniFi Network 9.0.114 и новее. На гигабитном порту RB5009 — линк 1 Гбит/с, 5–6 Вт (этап 11) | techspecs.ui.com, устройство |
 | SLZB-MR5U | два радио EFR32MG24; 802.3af; Ethernet 10/100; border router на устройстве | smlight.tech |
 | UniFi OS Server | официальная замена Network Server; Debian 13 или Ubuntu 24.04; VM поддерживаются | help.ui.com |
 | Matter Server | использует основной интерфейс Supervisor, настройки выбора нет | github.com/home-assistant/app-matter-server |
@@ -402,7 +405,6 @@ wireproxy в отдельном контейнере на Proxmox (`services.wir
 
 ## Не проверено — проверить при внедрении
 
-- U7 Lite на гигабитном порту: официального описания согласования скорости нет.
 - Потребление SLZB-MR5U в ваттах.
 - Объявляет ли border router в SLZB собственный IPv6-префикс в сети без IPv6-роутера.
 - Принимает ли интерфейс настроек Home Assistant статический адрес без шлюза (API принимает).
