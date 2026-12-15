@@ -5,12 +5,11 @@
 #   scripts/ros.sh rb5009 /ip/address/print
 #   scripts/ros.sh crs310 '/interface/bridge/port/print; /interface/bridge/vlan/print'
 #
-# Всё берётся из inventory.yaml, раздел readonly_access:
-#   user, key       — пользователь и приватный ключ (ключ лежит вне репозитория);
-#   devices         — на какие устройства можно ходить;
-#   address_source  — setup: адрес из setup_net.addresses.<устройство>,
-#                     main:  адрес из devices.<устройство>.ip.
-# HOMENET_ADDRESS_SOURCE=main|setup перекрывает address_source на один запуск.
+# Всё берётся из inventory.yaml:
+#   readonly_access.user, .key — пользователь и приватный ключ (ключ лежит вне репозитория);
+#   readonly_access.devices    — на какие устройства можно ходить;
+#   devices.<устройство>.ip    — адрес (в MAIN).
+# HOMENET_ADDRESS=<адрес> перекрывает адрес на один запуск.
 #
 # Ключ хоста сверяется с devices/<устройство>/known_hosts — по имени устройства, а не по
 # адресу, поэтому смена адреса проверку не ломает.
@@ -42,13 +41,7 @@ yq -e '.readonly_access.devices[] | select(. == strenv(dev))' "$inventory" >/dev
 user=$(inv '.readonly_access.user')
 key=$(inv '.readonly_access.key')
 key=${key/#\~/$HOME}
-source=${HOMENET_ADDRESS_SOURCE:-$(inv '.readonly_access.address_source')}
-
-case $source in
-    setup) address=$(inv '.setup_net.addresses[strenv(dev)]') ;;
-    main)  address=$(inv '.devices[strenv(dev)].ip') ;;
-    *)     die "address_source: ожидается setup или main, а не '$source'" ;;
-esac
+address=${HOMENET_ADDRESS:-$(inv '.devices[strenv(dev)].ip')}
 
 known_hosts=$repo/devices/$dev/known_hosts
 [[ -r $key ]] || die "нет ключа $key"

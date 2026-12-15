@@ -5,7 +5,6 @@
 # serial number = HN20BXMKR3C
 /interface list
 add comment="uplink to the internet" name=WAN
-add comment="setup: temporary, remove at stage 12" name=SETUP
 add comment="vlan MAIN" name=MAIN
 add comment="vlan IOT" name=IOT
 add comment="MAC access and neighbor discovery" name=MGMT
@@ -18,24 +17,20 @@ add address=10.77.10.0/24 comment=MAIN dns-server=10.77.10.1 domain=\
     home.xionix.xyz gateway=10.77.10.1 ntp-server=10.77.10.1
 add address=10.77.20.0/24 comment=IOT dns-server=10.77.20.1 domain=\
     home.xionix.xyz gateway=10.77.20.1 ntp-server=10.77.20.1
-add address=192.168.77.0/24 comment="setup: temporary, remove at stage 12" \
-    dns-server=192.168.77.1 gateway=192.168.77.1
 /ip pool
-add comment="setup: temporary, remove at stage 12" name=setup ranges=\
-    192.168.77.100-192.168.77.199
 add name=main ranges=10.77.10.100-10.77.10.199
 add name=iot ranges=10.77.20.200-10.77.20.249
 /ip service webserver
 set rest-plain=no rest-secure=no
 /ip service
 set ftp disabled=yes
-set ssh available-from=10.77.10.0/24,192.168.77.0/24
+set ssh available-from=10.77.10.0/24
 set telnet disabled=yes
 set www disabled=yes
+set www-ssl available-from=10.77.10.0/24 certificate=webfig disabled=no \
+    tls-version=only-1.2
 set reverse-proxy disabled=yes
-set www-ssl available-from=10.77.10.0/24,192.168.77.0/24 certificate=webfig \
-    disabled=no tls-version=only-1.2
-set winbox available-from=10.77.10.0/24,192.168.77.0/24
+set winbox available-from=10.77.10.0/24
 set api disabled=yes
 set api-ssl disabled=yes
 /interface bridge
@@ -50,23 +45,16 @@ add interface=bridge name=vlan10-main vlan-id=10
 add interface=bridge name=vlan20-iot vlan-id=20
 /interface list member
 add interface=ether8 list=WAN
-add comment="setup: temporary, remove at stage 12" interface=ether7 list=\
-    SETUP
 add interface=vlan10-main list=MAIN
 add interface=vlan20-iot list=IOT
 add interface=vlan10-main list=MGMT
-add comment="setup: temporary, remove at stage 12" interface=ether7 list=MGMT
 /ip address
-add address=192.168.77.1/24 comment="setup: temporary, remove at stage 12" \
-    interface=ether7 network=192.168.77.0
 add address=10.77.10.1/24 comment=MAIN interface=vlan10-main network=\
     10.77.10.0
 add address=10.77.20.1/24 comment=IOT interface=vlan20-iot network=10.77.20.0
 /ip dhcp-client
 add comment=WAN interface=ether8 name=client1 use-peer-dns=no use-peer-ntp=no
 /ip dhcp-server
-add address-pool=setup comment="setup: temporary, remove at stage 12" \
-    interface=ether7 lease-time=1h name=setup
 add address-pool=main interface=vlan10-main lease-time=1d name=main
 add address-pool=iot interface=vlan20-iot lease-time=1h name=iot
 /ip dhcp-server lease
@@ -81,8 +69,6 @@ add address=10.77.10.11 comment=ap1 mac-address=74:F9:2C:BE:0C:FF server=main
 /ip dns
 set allow-remote-requests=yes servers=1.1.1.1,9.9.9.9
 /ip firewall filter
-add action=accept chain=input comment="setup: temporary, remove at stage 12" \
-    in-interface-list=SETUP
 add action=accept chain=input comment=\
     "input: established, related, untracked" connection-state=\
     established,related,untracked
@@ -101,9 +87,6 @@ add action=accept chain=forward comment=\
     established,related,untracked
 add action=drop chain=forward comment="forward: drop invalid" \
     connection-state=invalid
-add action=accept chain=forward comment=\
-    "setup: temporary, remove at stage 12" in-interface-list=SETUP \
-    out-interface-list=WAN
 add action=accept chain=forward comment="forward: MAIN to internet" \
     in-interface-list=MAIN out-interface-list=WAN
 add action=accept chain=forward comment="forward: MAIN to IOT" \
@@ -111,9 +94,6 @@ add action=accept chain=forward comment="forward: MAIN to IOT" \
 add action=accept chain=forward comment=\
     "forward: IOT to internet, iot-internet only" in-interface-list=IOT \
     out-interface-list=WAN src-address-list=iot-internet
-add action=accept chain=forward comment=\
-    "setup: temporary, remove at stage 12" in-interface-list=MAIN \
-    out-interface-list=SETUP
 add action=drop chain=forward comment="forward: drop everything else"
 /ip firewall nat
 add action=masquerade chain=srcnat comment="nat: masquerade to WAN" \
@@ -121,8 +101,6 @@ add action=masquerade chain=srcnat comment="nat: masquerade to WAN" \
 add action=redirect chain=dstnat comment="nat: IOT NTP to router" \
     dst-address-type=!local dst-port=123 in-interface-list=IOT protocol=udp \
     to-ports=123
-add action=masquerade chain=srcnat comment=\
-    "setup: temporary, remove at stage 12" out-interface-list=SETUP
 /system clock
 set time-zone-name=Europe/Minsk
 /system identity
@@ -159,6 +137,8 @@ add bridge=bridge comment="hybrid: ap3" interface=ether4 pvid=10
 add bridge=bridge comment="hybrid: ap4" interface=ether5 pvid=10
 add bridge=bridge comment="access IOT: slzb-mr5u" frame-types=\
     admit-only-untagged-and-priority-tagged interface=ether6 pvid=20
+add bridge=bridge comment="access MAIN" frame-types=\
+    admit-only-untagged-and-priority-tagged interface=ether7 pvid=10
 /interface bridge vlan
 add bridge=bridge comment=MAIN tagged=bridge,ether1 vlan-ids=10
 add bridge=bridge comment=IOT tagged=\
