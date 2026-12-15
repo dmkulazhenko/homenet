@@ -73,6 +73,8 @@ add address-pool=iot interface=vlan20-iot lease-time=1h name=iot
 add address=10.77.10.50 comment=pc mac-address=10:FF:E0:2E:11:D9 server=main
 add address=10.77.10.2 comment=crs310 mac-address=38:32:7A:53:D4:46 server=\
     main
+add address=10.77.10.20 comment=ninkear-m7 mac-address=E0:51:D8:20:9E:CA \
+    server=main
 /ip dns
 set allow-remote-requests=yes servers=1.1.1.1,9.9.9.9
 /ip firewall filter

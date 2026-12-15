@@ -9,20 +9,22 @@
 # утверждённый дизайн (docs/design.md, причины — docs/decisions.md).
 #
 # ВАЖНО: адреса, VLAN и режимы портов ниже — целевой план. Применено пока только то, что
-# сделано на этапах 3–8: RB5009 и CRS310 обновлены и работают в стенде — RB5009: WAN на ether8
+# сделано на этапах 3–9: RB5009 и CRS310 обновлены и работают в стенде — RB5009: WAN на ether8
 # за старым роутером, setup-сеть на ether7, bridge с VLAN filtering на ether1–ether6, шлюзы
 # и DHCP MAIN и IOT, NTP, PoE по портам, firewall и NAT по дизайну, сервисы управления
 # (этап 7); CRS310: bridge с VLAN filtering, trunk к роутеру, адрес управления арендой в MAIN,
 # сервисы управления, setup-порт ether8 (этап 8); на обоих — вход по SSH-ключам
-# и пользователь только для чтения. Выгрузки — devices/rb5009/, devices/crs310/, обновляются
-# scripts/snapshot.sh. Сервер, точки Wi-Fi и остальное ещё не подключены. Имена интерфейсов
-# обоих устройств сверены с выгрузками 2026-12-15.
+# и пользователь только для чтения; сервер Proxmox включён в crs310/ether2, хост — в MAIN
+# с адресом по аренде, bridge VLAN-aware (этап 9). Выгрузки — devices/rb5009/, devices/crs310/,
+# devices/ninkear-m7/, обновляются scripts/snapshot.sh. Сервисы на сервере (кроме тестовой VM
+# Home Assistant), точки Wi-Fi и остальное ещё не подключены. Имена интерфейсов сверены
+# с выгрузками 2026-12-15.
 
 updated: 2026-12-15
-state: целевой план; применены этапы 3–8 (стартовая конфигурация RB5009 и CRS310 в стенде,
+state: целевой план; применены этапы 3–9 (стартовая конфигурация RB5009 и CRS310 в стенде,
        SSH по ключам, scripts/snapshot.sh; на RB5009 — VLAN, шлюзы, DHCP, NTP, PoE по портам,
        firewall, NAT и сервисы управления; на CRS310 — VLAN, trunk, адрес в MAIN, сервисы
-       управления; основной ПК — в MAIN)
+       управления; основной ПК — в MAIN; сервер Proxmox — в MAIN, bridge VLAN-aware)
 
 wan:
   type: dhcp
@@ -232,8 +234,8 @@ devices:
     connected_to: провайдер через ether8 (см. wan); в стенде — ether8 в LAN old-router;
                   ether1 — trunk в crs310/ether1 (с этапа 8, линк 2,5 Гбит/с), ether7 —
                   в crs310/ether8 (setup-сеть)
-    # Закреплённые аренды на сервере main, применено на этапе 8: pc (10.77.10.50) и crs310
-    # (10.77.10.2), комментарий аренды — имя устройства из этого файла. Аренда находит клиента
+    # Закреплённые аренды на сервере main: pc (10.77.10.50) и crs310 (10.77.10.2) — этап 8,
+    # ninkear-m7 (10.77.10.20) — этап 9; комментарий аренды — имя устройства из этого файла. Аренда находит клиента
     # по одному MAC, хотя оба шлют client-id (проверено 2026-12-15).
     # Режимы ether1–ether6 применены на этапе 6 и совпадают с выгрузкой 2026-12-15; PoE:
     # ether2–ether6 — auto-on, ether1, ether7, ether8 — off.
@@ -348,7 +350,10 @@ devices:
         to: ninkear-m7
         mode: hybrid
         vlan: MAIN           # без тега: сам Proxmox и гости в MAIN
-        tagged: [IOT]        # интерфейс Home Assistant в IOT (requirements, U2)
+        tagged: [IOT]        # интерфейс Home Assistant в IOT (requirements, U2). Тег проверен
+                             # гостем на этапе 9: его MAC виден на порту в VLAN 20
+        link: 100 Мбит/с     # снято 2026-12-15 со свитча и с сервера (ядро: downshifted) —
+                             # порт и карта умеют больше; вероятно, кабель, как у pc
       ether3:
         to: pc
         mode: access
@@ -413,14 +418,37 @@ devices:
     cpu: AMD Ryzen 5 7430U   # владелец, 2026-12-15
     ram: 16 GB
     disk: 512 GB SSD
-    nics: 1 × Ethernet 2.5G; Wi-Fi и Bluetooth (не используются)
+    nics: 1 × Ethernet 2.5G; Wi-Fi и Bluetooth   # Wi-Fi (wlp2s0) не используется; Bluetooth
+                             # (USB 0bda:b85b, Realtek) проброшен в VM Home Assistant
     role: сервер Proxmox (на нём Home Assistant и сервисы)
-    status: есть
-    os: Proxmox VE
-    firmware: TODO           # версия Proxmox VE
-    mac: TODO
-    ip: 10.77.10.20
-    addressing: dhcp-reservation   # запасной вариант — тот же адрес статикой на хосте
+    status: в новой сети с этапа 9 — включён в crs310/ether2, хост в MAIN
+    os: Proxmox VE           # на Debian 13
+    firmware: 9.3.1          # pve-manager 9.3.1, ядро 7.0.14-32-pve; снято с сервера 2026-12-15
+    hostname: pve            # полное имя pve.home.arpa; на имени узла держатся каталоги
+                             # /etc/pve, не меняется (этап 9). Установлен 2026-11-21
+    mac: E0:51:D8:20:9E:CA   # nic0 (имя закреплено установщиком Proxmox по MAC) и vmbr0; снято
+                             # с сервера 2026-12-15
+    bridge: vmbr0            # единственный порт — nic0; с этапа 9 VLAN-aware (bridge-vids
+                             # 2-4094), адрес — DHCP на самом bridge. Гость без тега попадает
+                             # в MAIN, с тегом 20 — в IOT (проверено 2026-12-15)
+    before_stage_9: 192.168.0.111/24 статикой в старой сети, шлюз и DNS — 192.168.0.1; копии
+                    прежних файлов и rollback.sh — на сервере в /var/backups/stage-09/
+    link: 100 Мбит/с         # nic0 в crs310/ether2, 2026-12-15; см. devices.crs310.ports.ether2
+    host_key_fingerprint: SHA256:yit7K48rRr+7xlazwMZPiq+ED59piI4sPz7X0UqeoL0   # ed25519, снят
+                             # ssh-keyscan 2026-12-15, совпал с записью в ~/.ssh/known_hosts
+                             # на pc; ключ — devices/ninkear-m7/known_hosts
+    ssh: вход только по ключу (PasswordAuthentication no); у root ключи владельца с pc
+         и с макбука. Снято 2026-12-15
+    storage: local (каталог — шаблоны, ISO, бэкапы; 94 ГБ, занято 30) и local-lvm (LVM-thin —
+             диски гостей; 349 ГБ, занято 2 %). Снято 2026-12-15
+    software: ifupdown2 3.3.0-1+pmx14, isc-dhcp-client 4.4.3 (/sbin/dhclient), chrony; кластера
+              и firewall Proxmox нет; часовой пояс Europe/Minsk. Снято 2026-12-15
+    ip: 10.77.10.20          # аренда на rb5009 закреплена за MAC vmbr0; получен 2026-12-15
+    addressing: dhcp-reservation   # работает (этап 9): dhclient на vmbr0, при загрузке адрес
+                             # пришёл через 16 с после старта сети; шлюз, DNS и домен — из
+                             # аренды. Запасной вариант — статика (/var/backups/stage-09/static.sh)
+                             # — не понадобился
+    web: https://10.77.10.20:8006/   # сертификат самоподписанный, выпущен на старый адрес
     dns_name: m7.home.xionix.xyz
     web_name: pve.home.xionix.xyz
     vlan: MAIN               # без тега: сам Proxmox
@@ -510,12 +538,21 @@ wifi_clients:
 
 # Доступ Claude для чтения (requirements, U30)
 # Применено 2026-12-15 (guides/05-ssh-keys-snapshot.md); пользователь, группа и ключи сняты
-# с обоих устройств под claude в тот же день. Этот раздел читают scripts/ros.sh
+# с обоих устройств под claude в тот же день. Этот раздел читают scripts/ros.sh, scripts/pve.sh
 # и scripts/snapshot.sh.
 readonly_access:
   method: SSH по ключу, пользователь только для чтения
   from: pc                   # основной ПК, на нём запускается Claude Code (владелец, 2026-12-15)
-  devices: [rb5009, crs310]
+  devices: [rb5009, crs310]  # RouterOS: scripts/ros.sh, выгрузка — export.rsc
+  proxmox: [ninkear-m7]      # Proxmox VE: scripts/pve.sh, выгрузка — etc/ и pveversion.
+                             # Применено на этапе 9 (guides/09-proxmox-new-network.md): тот же
+                             # user и key, обычный пользователь Linux без пароля и sudo, группы
+                             # www-data (чтение /etc/pve, кроме priv/) и systemd-journal
+                             # (журнал). Проверено 2026-12-15: чтение и pveversion работают,
+                             # запись и priv/ закрыты. Утилиты из /usr/sbin (bridge, ethtool)
+                             # звать полным путём; pvesm, qm, pct ему недоступны — списки
+                             # гостей читаются из /etc/pve. Адрес — devices.<имя>.ip, на один
+                             # запуск его перекрывает HOMENET_ADDRESS
   group: readonly            # своя группа; встроенная read включает reboot и sensitive
   group_policy: [read, ssh]  # прав test нет: ping и другие тесты с устройства недоступны;
                              # для полного /export этих прав хватает (проверено на 7.25.3)
@@ -549,6 +586,8 @@ owner_access:
               (с этапа 8); ключи хостов для этих адресов добавлены в ~/.ssh/known_hosts из
               devices/<имя>/known_hosts. Запасной вход по setup-адресу —
               ssh -o HostName=192.168.77.2 crs310
+  proxmox: запись "Host pve" в ~/.ssh/config на pc — root, тот же ключ; с этапа 9 адрес
+           10.77.10.20, ключ хоста для него добавлен в ~/.ssh/known_hosts
 
 services:
   dhcp:
@@ -580,7 +619,25 @@ services:
   home-assistant:
     host: ninkear-m7
     guest: VM (Home Assistant OS)
-    status: ещё не установлен или не настроен (requirements, U16)
+    status: по дизайну ещё не установлен — это этап 17. На сервере работает тестовая VM (test_vm
+            ниже) — владелец пробовал Home Assistant; переносить из неё нечего, на этапе 17 она
+            удаляется, Home Assistant ставится заново (владелец, 2026-12-15; decisions)
+    # Тестовая VM: к целевому состоянию не относится, значения ниже — не план. Снято
+    # с сервера 2026-12-15 (qm config, гостевой агент); в саму систему Claude не заглядывал.
+    test_vm:
+      vmid: 100
+      name: homeassistant
+      os: Home Assistant OS 18.4   # установлена скриптом community-scripts; дополнений нет —
+                             # работают только штатные контейнеры
+      resources: 4 ядра, 8 ГБ RAM, диск 64 ГБ на local-lvm   # в дизайне заложено 4 ГБ
+      onboot: true
+      net0: virtio, MAC 02:42:3C:04:FB:D8, vmbr0 без тега, firewall Proxmox выключен
+      ip: 10.77.10.102       # с этапа 9 — динамическая аренда в MAIN (до него 192.168.0.106
+                             # от старого роутера); из старой сети и старого Wi-Fi недоступна.
+                             # 2026-12-15 11:42, через 10 минут после старта: ping и порт
+                             # наблюдателя 4357 отвечают, веб-интерфейс 8123 — нет; причина
+                             # не выяснялась, VM тестовая
+      usb: 0bda:b85b         # Bluetooth-адаптер сервера проброшен в VM
     interfaces:
       IOT:                   # основной: маршрут по умолчанию, Matter и Thread
         ip: 10.77.20.10
@@ -630,6 +687,9 @@ services:
   sunshine:
     host: pc
   backups:
+    proxmox_host: devices/ninkear-m7/ в git, через scripts/snapshot.sh — etc/network/interfaces,
+                  etc/hosts, конфиги гостей etc/pve/qemu-server и etc/pve/lxc, pveversion;
+                  значение cipassword в конфигах гостей заменяется на <REDACTED> (с этапа 9)
     routeros_text: devices/<имя>/export.rsc в git, через scripts/snapshot.sh (концы строк LF,
                    первая строка без даты)
     routeros_full: вручную при закрытии этапа, с паролем, вне git
@@ -639,6 +699,10 @@ services:
                        этапом 8, с паролем) — у свитча постоянное хранилище в каталоге flash/.
                        Копии обоих файлов — на pc в secrets/ (вне git), с этапа 8
     proxmox_guests: vzdump на локальный SSD ninkear-m7   # решение владельца; внешнего диска нет
+    proxmox_guests_now: задание vzdump уже есть (снято с сервера 2026-12-15) — заведено
+                        для тестовой VM Home Assistant и исчезнет вместе с ней — VM 100, ежедневно
+                        в 03:00, snapshot, zstd, хранилище local, хранить 7 дневных и 4
+                        недельных; последний бэкап 2026-12-15, около 2,2 ГБ
 
 # Появится позже (docs/requirements.md, раздел 5)
 planned:
