@@ -39,7 +39,7 @@ add admin-mac=38:32:7A:55:A6:C5 auto-mac=no frame-types=\
 /interface ethernet
 set [ find default-name=ether1 ] poe-out=off
 set [ find default-name=ether7 ] poe-out=off
-set [ find default-name=ether8 ] poe-out=off
+set [ find default-name=ether8 ] mac-address=E0:D3:62:A7:01:F9 poe-out=off
 /interface vlan
 add interface=bridge name=vlan10-main vlan-id=10
 add interface=bridge name=vlan20-iot vlan-id=20
