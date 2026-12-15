@@ -9,17 +9,18 @@
 # утверждённый дизайн (docs/design.md, причины — docs/decisions.md).
 #
 # ВАЖНО: адреса, VLAN и режимы портов ниже — целевой план. Применено пока только то, что
-# сделано на этапах 3–6: RB5009 и CRS310 обновлены и работают в стенде — RB5009: WAN на ether8
+# сделано на этапах 3–7: RB5009 и CRS310 обновлены и работают в стенде — RB5009: WAN на ether8
 # за старым роутером, setup-сеть на ether7, bridge с VLAN filtering на ether1–ether6, шлюзы
-# и DHCP MAIN и IOT, NTP, PoE по портам (firewall для MAIN и IOT — этап 7); CRS310: плоский
-# bridge без VLAN, setup-порт ether8; на обоих — вход по SSH-ключам и пользователь только для
-# чтения. Выгрузки — devices/rb5009/, devices/crs310/, обновляются scripts/snapshot.sh.
-# Firewall по дизайну, VLAN на свитче и остальное ещё не настроены. Имена интерфейсов обоих
+# и DHCP MAIN и IOT, NTP, PoE по портам, firewall и NAT по дизайну, сервисы управления
+# (этап 7); CRS310: плоский bridge без VLAN, setup-порт ether8; на обоих — вход по SSH-ключам
+# и пользователь только для чтения. Выгрузки — devices/rb5009/, devices/crs310/, обновляются
+# scripts/snapshot.sh. VLAN на свитче и остальное ещё не настроены. Имена интерфейсов обоих
 # устройств сверены с выгрузками 2026-12-15.
 
 updated: 2026-12-15
-state: целевой план; применены этапы 3–6 (стартовая конфигурация RB5009 и CRS310 в стенде,
-       SSH по ключам, scripts/snapshot.sh; на RB5009 — VLAN, шлюзы, DHCP, NTP, PoE по портам)
+state: целевой план; применены этапы 3–7 (стартовая конфигурация RB5009 и CRS310 в стенде,
+       SSH по ключам, scripts/snapshot.sh; на RB5009 — VLAN, шлюзы, DHCP, NTP, PoE по портам,
+       firewall, NAT и сервисы управления)
 
 wan:
   type: dhcp
@@ -52,8 +53,9 @@ addressing:
 # префикса, чтобы остатки легко находились. Выбрано владельцем 2026-12-15; применено
 # 2026-12-15: на RB5009 — guides/03-rb5009-first-boot.md, на CRS310 —
 # guides/04-crs310-first-boot.md. На устройствах всё временное помечено комментарием
-# "setup: temporary, remove at stage 12"; без комментария — только DNS свитча
-# (/ip dns set servers=192.168.77.1).
+# "setup: temporary, remove at stage 12"; без комментария — DNS свитча
+# (/ip dns set servers=192.168.77.1) и, с этапа 7, подсеть setup-сети в available-from
+# сервисов ssh, winbox и www-ssl на rb5009.
 setup_net:
   temporary: true
   remove_at: этап 12
@@ -61,7 +63,8 @@ setup_net:
   gateway: 192.168.77.1      # rb5009, setup-порт
   dhcp_pool: 192.168.77.100-192.168.77.199
   dns: 192.168.77.1
-  interface_list: SETUP      # список интерфейсов на rb5009 и на crs310
+  interface_list: SETUP      # список интерфейсов на rb5009 и на crs310; на rb5009 ether7 с
+                             # этапа 7 состоит ещё и в списке MGMT (с тем же комментарием)
   ports:
     rb5009: ether7           # вне bridge; по дизайну порт уйдёт в MAIN (этап 12)
     crs310: ether8           # вне bridge; как предложено в П2; по дизайну порт уйдёт в MAIN
@@ -87,6 +90,7 @@ vlans:
     dhcp_lease: 1d           # выбрано на этапе 6 (decisions): аренда переживает перезагрузку роутера
     interface: vlan10-main   # VLAN-интерфейс на bridge rb5009; пул и DHCP-сервер — main.
                              # Применено на этапе 6, снято с устройства 2026-12-15
+    interface_list: MAIN     # список интерфейсов на rb5009 для правил firewall (этап 7)
     dns: 10.77.10.1
     ntp: 10.77.10.1
     domain: home.xionix.xyz
@@ -108,12 +112,16 @@ vlans:
                              # переходит на закреплённый адрес за полчаса, без перезагрузки
     interface: vlan20-iot    # VLAN-интерфейс на bridge rb5009; пул и DHCP-сервер — iot.
                              # Применено на этапе 6, снято с устройства 2026-12-15
+    interface_list: IOT      # список интерфейсов на rb5009 для правил firewall (этап 7)
     dns: 10.77.20.1
     ntp: 10.77.20.1
     domain: home.xionix.xyz
     purpose: устройства умного дома; интернет закрыт по умолчанию, разрешается поимённо
     internet_list: iot-internet   # список адресов на роутере; заполняется из аренд DHCP.
-                                  # Кому интернет разрешён — поле `internet: true` у устройства
+                                  # Кому интернет разрешён — поле `internet: true` у устройства.
+                                  # Правило применено на этапе 7; список пока пуст. Отметка
+                                  # address-lists на выданной аренде действует сразу, без
+                                  # повторного обращения клиента (проверено 2026-12-15)
     ranges:                  # диапазоны — соглашение для читаемости; доступ решает список
       "1": роутер
       "2-9": резерв
@@ -173,7 +181,8 @@ devices:
     model: MikroTik RB5009UPr+S+IN
     role: роутер, PoE для точек Wi-Fi и SLZB-MR5U
     status: в стенде за старым роутером; стартовая конфигурация (этап 3), SSH по ключам
-            (этап 5), VLAN, шлюзы, DHCP, NTP и PoE по портам (этап 6)
+            (этап 5), VLAN, шлюзы, DHCP, NTP и PoE по портам (этап 6), firewall, NAT
+            и сервисы управления (этап 7)
     psu: штатный, 48 В 2 А (96 Вт)   # на разъёме jack 49,2 В (снято 2026-12-15)
     poe_budget: 76 W         # psu1-poe-out-max-power: 96 Вт блок минус 20 Вт на плату; снято
                              # с устройства 2026-12-15. Потребители по расчёту ≈ 55 Вт
@@ -197,6 +206,18 @@ devices:
                              # 2026-12-15). ether7 и ether8 — вне bridge
     dns_name: rb5009.home.xionix.xyz
     web_name: router.home.xionix.xyz
+    # Управление, применено на этапе 7 и снято с устройства 2026-12-15.
+    management:
+      services: {ssh: 22/tcp, winbox: 8291/tcp, webfig: 443/tcp}   # webfig — сервис www-ssl,
+                             # только HTTPS, TLS 1.2. Выключены: telnet, ftp, www (HTTP), api,
+                             # api-ssl, reverse-proxy, REST API, bandwidth server, MAC ping
+      available_from: [10.77.10.0/24, 192.168.77.0/24]   # MAIN и, ВРЕМЕННО до этапа 12,
+                             # setup-сеть; подсеть VPN добавит этап 15
+      certificate: webfig    # самоподписанный, RSA 2048, имя rb5009.home.xionix.xyz и адрес
+                             # 10.77.10.1, действует до 2036-12-12; в выгрузку не попадает
+      mac_access_list: MGMT  # список интерфейсов для MAC-доступа и обнаружения соседей:
+                             # vlan10-main и, ВРЕМЕННО до этапа 12, ether7
+    interface_lists: [WAN, SETUP, MAIN, IOT, MGMT]   # SETUP — временный, до этапа 12
     connected_to: провайдер через ether8 (см. wan); в стенде — ether8 в LAN old-router,
                   ether7 — в crs310/ether1
     # Режимы ether1–ether6 применены на этапе 6 и совпадают с выгрузкой 2026-12-15; PoE:
@@ -479,7 +500,8 @@ readonly_access:
 # Вход владельца по SSH, применено 2026-12-15 (guides/05): пользователь admin на обоих
 # устройствах, ключ ~/.ssh/xio-pc на pc (ed25519); SSH-агента на pc нет. По паролю SSH admin
 # не пускает; запасной вход — admin по паролю через WinBox или WebFig. WinBox на pc не
-# установлен — он на макбуке.
+# установлен — он на макбуке. WebFig на rb5009 с этапа 7 — только HTTPS
+# (https://192.168.77.1/, самоподписанный сертификат); на crs310 до этапа 8 — HTTP.
 owner_access:
   user: admin
   key: ~/.ssh/xio-pc         # тот же ключ, что для Proxmox в ~/.ssh/config на pc
@@ -496,8 +518,9 @@ services:
     host: rb5009             # сервер времени для MAIN и IOT; NTP-запросы из IOT наружу — на роутер
     upstream: [time.cloudflare.com, pool.ntp.org]   # откуда время берёт сам роутер; выбрано на
                              # этапе 6 (decisions). Клиент и сервер NTP включены, статус
-                             # synchronized (снято 2026-12-15); из MAIN и IOT сервер закрыт
-                             # firewall до этапа 7
+                             # synchronized (снято 2026-12-15). С этапа 7 сервер открыт MAIN
+                             # и IOT; NTP-запросы из IOT на любые адреса правило NAT
+                             # перенаправляет на роутер (у всего IOT, включая iot-internet)
   wireguard-server:
     host: rb5009             # доступ в домашнюю сеть извне
     listen_port: 32123/udp
@@ -567,6 +590,8 @@ services:
     routeros_text: devices/<имя>/export.rsc в git, через scripts/snapshot.sh (концы строк LF,
                    первая строка без даты)
     routeros_full: вручную при закрытии этапа, с паролем, вне git
+    routeros_full_now: на rb5009 лежит before-stage-07.backup (снят 2026-12-15 перед этапом 7,
+                       с паролем; виден и пользователю claude). Бэкапа этапа 6 на роутере нет
     proxmox_guests: vzdump на локальный SSD ninkear-m7   # решение владельца; внешнего диска нет
 
 # Появится позже (docs/requirements.md, раздел 5)

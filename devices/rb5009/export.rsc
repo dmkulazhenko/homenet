@@ -6,8 +6,11 @@
 /interface list
 add comment="uplink to the internet" name=WAN
 add comment="setup: temporary, remove at stage 12" name=SETUP
+add comment="vlan MAIN" name=MAIN
+add comment="vlan IOT" name=IOT
+add comment="MAC access and neighbor discovery" name=MGMT
 /ip neighbor discovery-settings
-set discover-interface-list=SETUP
+set discover-interface-list=MGMT
 /ipv6 settings
 set disable-ipv6=yes
 /ip dhcp-server network
@@ -22,6 +25,19 @@ add comment="setup: temporary, remove at stage 12" name=setup ranges=\
     192.168.77.100-192.168.77.199
 add name=main ranges=10.77.10.100-10.77.10.199
 add name=iot ranges=10.77.20.200-10.77.20.249
+/ip service webserver
+set rest-plain=no rest-secure=no
+/ip service
+set ftp disabled=yes
+set ssh available-from=10.77.10.0/24,192.168.77.0/24
+set telnet disabled=yes
+set www disabled=yes
+set reverse-proxy disabled=yes
+set www-ssl available-from=10.77.10.0/24,192.168.77.0/24 certificate=webfig \
+    disabled=no tls-version=only-1.2
+set winbox available-from=10.77.10.0/24,192.168.77.0/24
+set api disabled=yes
+set api-ssl disabled=yes
 /interface bridge
 add admin-mac=38:32:7A:55:A6:C5 auto-mac=no frame-types=\
     admit-only-vlan-tagged name=bridge vlan-filtering=yes
@@ -36,6 +52,10 @@ add interface=bridge name=vlan20-iot vlan-id=20
 add interface=ether8 list=WAN
 add comment="setup: temporary, remove at stage 12" interface=ether7 list=\
     SETUP
+add interface=vlan10-main list=MAIN
+add interface=vlan20-iot list=IOT
+add interface=vlan10-main list=MGMT
+add comment="setup: temporary, remove at stage 12" interface=ether7 list=MGMT
 /ip address
 add address=192.168.77.1/24 comment="setup: temporary, remove at stage 12" \
     interface=ether7 network=192.168.77.0
@@ -60,6 +80,12 @@ add action=accept chain=input comment=\
 add action=drop chain=input comment="input: drop invalid" connection-state=\
     invalid
 add action=accept chain=input comment="input: ping" protocol=icmp
+add action=accept chain=input comment="input: MAIN, everything" \
+    in-interface-list=MAIN
+add action=accept chain=input comment="input: IOT DNS, DHCP, NTP" dst-port=\
+    53,67,123 in-interface-list=IOT protocol=udp
+add action=accept chain=input comment="input: IOT DNS over TCP" dst-port=53 \
+    in-interface-list=IOT protocol=tcp
 add action=drop chain=input comment="input: drop everything else"
 add action=accept chain=forward comment=\
     "forward: established, related, untracked" connection-state=\
@@ -69,10 +95,20 @@ add action=drop chain=forward comment="forward: drop invalid" \
 add action=accept chain=forward comment=\
     "setup: temporary, remove at stage 12" in-interface-list=SETUP \
     out-interface-list=WAN
+add action=accept chain=forward comment="forward: MAIN to internet" \
+    in-interface-list=MAIN out-interface-list=WAN
+add action=accept chain=forward comment="forward: MAIN to IOT" \
+    in-interface-list=MAIN out-interface-list=IOT
+add action=accept chain=forward comment=\
+    "forward: IOT to internet, iot-internet only" in-interface-list=IOT \
+    out-interface-list=WAN src-address-list=iot-internet
 add action=drop chain=forward comment="forward: drop everything else"
 /ip firewall nat
 add action=masquerade chain=srcnat comment="nat: masquerade to WAN" \
     out-interface-list=WAN
+add action=redirect chain=dstnat comment="nat: IOT NTP to router" \
+    dst-address-type=!local dst-port=123 in-interface-list=IOT protocol=udp \
+    to-ports=123
 /system clock
 set time-zone-name=Europe/Minsk
 /system identity
@@ -84,10 +120,14 @@ set enabled=yes
 /system ntp client servers
 add address=time.cloudflare.com
 add address=pool.ntp.org
+/tool bandwidth-server
+set enabled=no
 /tool mac-server
-set allowed-interface-list=SETUP
+set allowed-interface-list=MGMT
 /tool mac-server mac-winbox
-set allowed-interface-list=SETUP
+set allowed-interface-list=MGMT
+/tool mac-server ping
+set enabled=no
 /user group
 add name=readonly policy="ssh,read,!local,!telnet,!ftp,!reboot,!write,!policy,\
     !test,!winbox,!password,!web,!sniff,!sensitive,!api,!romon,!rest-api"
