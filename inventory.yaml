@@ -9,7 +9,7 @@
 # утверждённый дизайн (docs/design.md, причины — docs/decisions.md).
 #
 # ВАЖНО: адреса, VLAN и режимы портов ниже — целевой план. Применено пока только то, что
-# сделано на этапах 3–13: RB5009 и CRS310 обновлены и с этапа 13 работают напрямую на
+# сделано на этапах 3–14: RB5009 и CRS310 обновлены и с этапа 13 работают напрямую на
 # провайдера (старый роутер выведен) — RB5009: WAN на ether8 с кабелем провайдера и белым IP
 # (на порту MAC WAN-порта старого роутера, wan.mac), bridge с VLAN filtering на ether1–ether7, шлюзы
 # и DHCP MAIN и IOT, NTP, PoE по портам, firewall и NAT по дизайну, сервисы управления
@@ -22,15 +22,16 @@
 # этапе 12: на устройствах её нет, оба порта — MAIN. Выгрузки — devices/rb5009/,
 # devices/crs310/, devices/ninkear-m7/, обновляются scripts/snapshot.sh. Остальные сервисы на
 # сервере (кроме тестовой VM Home Assistant), точки ap2–ap4 и остальное ещё не подключены.
-# Имена интерфейсов сверены с выгрузками 2026-12-15.
+# Имена интерфейсов сверены с выгрузками 2026-12-15. С этапа 14 работают внутренние имена:
+# записи в Cloudflare и статические записи на rb5009 по dns.records, ведёт scripts/dns.py.
 
 updated: 2026-12-15
-state: целевой план; применены этапы 3–13 (стартовая конфигурация RB5009 и CRS310,
+state: целевой план; применены этапы 3–14 (стартовая конфигурация RB5009 и CRS310,
        SSH по ключам, scripts/snapshot.sh; на RB5009 — VLAN, шлюзы, DHCP, NTP, PoE по портам,
        firewall, NAT и сервисы управления; на CRS310 — VLAN, trunk, адрес в MAIN, сервисы
        управления; основной ПК — в MAIN; сервер Proxmox — в MAIN, bridge VLAN-aware; VM
        контроллера UniFi; первая точка Wi-Fi, сети GS и GS-IoT; setup-сеть разобрана;
-       кабель провайдера — в RB5009, старый роутер выведен)
+       кабель провайдера — в RB5009, старый роутер выведен; внутренние имена)
 
 wan:
   type: dhcp
@@ -159,34 +160,70 @@ wifi:                        # requirements, U19, U29
 dns:
   owned_domain: xionix.xyz
   public_dns_hosting: Cloudflare
+  nameservers: [connie.ns.cloudflare.com, earl.ns.cloudflare.com]   # серверы зоны xionix.xyz
+                             # (dig NS, 2026-12-15); отрицательный ответ кэшируется 1800 с (SOA)
+  zone_before_stage_14: на 2026-12-15 16:45 в зоне нет ни home.xionix.xyz с поддоменами, ни
+                        vpn-home.xionix.xyz, ни wildcard верхнего уровня — серверы зоны
+                        отвечают NXDOMAIN. Тариф Cloudflare неизвестен
+  applied: этап 14, 2026-12-15 — в 17:25 владелец создал девять записей в Cloudflare (импортом;
+           серые адреса и звёздочку Cloudflare принял) и две статические на rb5009; в 17:50
+           scripts/dns.py apply добавил на rb5009 ещё десять. При закрытии этапа (17:58)
+           scripts/dns.py check — всё сходится у серверов зоны, 1.1.1.1, 9.9.9.9 и роутера;
+           на rb5009 двенадцать статических записей. Короткие имена через домен поиска
+           работают (getent hosts router на pc). Без интернета имена не проверялись
+  private_answers: 1.1.1.1, 9.9.9.9, 8.8.8.8 и роутер отдают ответы с серыми адресами без
+                   фильтрации — проверено 2026-12-15 с pc на имени 10-77-10-24.nip.io
+  tool: scripts/dns.py       # check — сверка (без секретов), plan и apply — приведение роутера
+                             # и Cloudflare к records; порядок работы — runbooks/dns.md
+  static_ttl: 5m             # TTL статических записей на роутере; как у Cloudflare при TTL Auto
+  cloudflare_token: secrets/cloudflare-dns-token   # вне git; токен «Edit zone DNS» на зону
+                             # owned_domain, ограничен адресом wan.public_ip. Нужен только
+                             # plan и apply; это не токен reverse-proxy (этап 16) — у того свой.
+                             # Создан владельцем 2026-12-15, файл есть, права 600; как он
+                             # настроен в Cloudflare — со слов владельца (гайд этапа 14)
   internal_zone: home.xionix.xyz
   resolver: rb5009           # DNS для MAIN, IOT и клиентов VPN; пересылает наружу, без фильтрации
   upstream: [1.1.1.1, 9.9.9.9]
   mode: публичные записи в Cloudflare с серыми адресами (DNS only, без проксирования)
   certificate: "*.home.xionix.xyz"   # Let's Encrypt, DNS-01 через Cloudflare; на reverse-proxy
-  # where: cloudflare — публичная запись; router — статическая копия на роутере, чтобы имя
-  # работало и без интернета.
+  # Источник правды для DNS: scripts/dns.py приводит к этому списку статические записи роутера
+  # и записи зоны в Cloudflare. Руками ни там, ни там записи не правятся — правится этот
+  # список, затем scripts/dns.py plan и apply (runbooks/dns.md).
+  #   a     — адрес IPv4 или путь к нему в этом файле: адрес задаётся один раз, у устройства
+  #           или сервиса;
+  #   where — cloudflare: публичная запись A, только DNS; router: статическая запись на
+  #           роутере, чтобы имя работало и без интернета. Домашние имена живут в обоих
+  #           местах (решение владельца 2026-12-15); только в Cloudflare — то, что дома не
+  #           нужно (endpoint VPN), и запись со звёздочкой: её роутер не умеет.
+  # Веб-имена из web_names сюда не вписываются: в Cloudflare их покрывает звёздочка, а на
+  # роутере scripts/dns.py заводит каждому статическую запись с адресом звёздочки.
+  # Как называть (решение владельца 2026-12-15, decisions; правило — docs/design.md, «DNS»):
+  # по роли, а не по модели; один уровень под зоной; уточнение — через дефис после роли
+  # (switch-main, proxy-nord); то, что живёт в IOT, начинается с iot-. Имена в DNS — не
+  # идентификаторы этого файла: ключи devices (rb5009, crs310, ninkear-m7, slzb-mr5u), имена
+  # устройств в RouterOS и каталоги devices/ остаются прежними.
   records:
-    # веб-интерфейсы через reverse-proxy
-    "*.home.xionix.xyz":    {a: 10.77.10.24, where: [cloudflare]}
-    # в Cloudflare покрыто wildcard-записью
-    ha.home.xionix.xyz:     {a: 10.77.10.24, where: [router]}
+    # веб-интерфейсы через reverse-proxy: любое имя зоны, у которого нет своей записи
+    "*.home.xionix.xyz":         {a: services.reverse-proxy.ip, where: [cloudflare]}
     # брокер MQTT для IoT-устройств
-    mqtt.home.xionix.xyz:   {a: 10.77.20.10, where: [cloudflare, router]}
-    rb5009.home.xionix.xyz: {a: 10.77.10.1, where: [cloudflare]}
-    crs310.home.xionix.xyz: {a: 10.77.10.2, where: [cloudflare]}
-    m7.home.xionix.xyz:     {a: 10.77.10.20, where: [cloudflare]}
-    proxy.home.xionix.xyz:  {a: 10.77.10.23, where: [cloudflare]}
-    pc.home.xionix.xyz:     {a: 10.77.10.50, where: [cloudflare]}
-    slzb.home.xionix.xyz:   {a: 10.77.20.11, where: [cloudflare]}
-    # endpoint WireGuard, указывает на белый IP
-    vpn-home.xionix.xyz:    {a: wan.public_ip, where: [cloudflare]}
-  web_names:                 # имя -> что открывает; обслуживает reverse-proxy
+    iot-mqtt.home.xionix.xyz:    {a: services.home-assistant.mqtt.ip, where: [cloudflare, router]}
+    router.home.xionix.xyz:      {a: devices.rb5009.ip, where: [cloudflare, router]}
+    switch-main.home.xionix.xyz: {a: devices.crs310.ip, where: [cloudflare, router]}
+    server.home.xionix.xyz:      {a: devices.ninkear-m7.ip, where: [cloudflare, router]}
+    proxy-nord.home.xionix.xyz:  {a: services.wireproxy.ip, where: [cloudflare, router]}
+    pc.home.xionix.xyz:          {a: devices.pc.ip, where: [cloudflare, router]}
+    iot-hub.home.xionix.xyz:     {a: devices.slzb-mr5u.ip, where: [cloudflare, router]}
+    # endpoint WireGuard, указывает на белый IP; нужен только снаружи — на роутере его нет
+    vpn-home.xionix.xyz:         {a: wan.public_ip, where: [cloudflare]}
+  web_names:                 # имя -> что открывает; обслуживает reverse-proxy. На роутере
+                             # каждому — своя статическая запись (см. выше). Сервисы —
+                             # по названию продукта; админка сетевого устройства —
+                             # <имя устройства>-ui: само имя устройства ведёт на его адрес
     ha: home-assistant
     pve: ninkear-m7
     unifi: unifi-controller
-    router: rb5009
-    switch: crs310
+    router-ui: rb5009
+    switch-main-ui: crs310
 
 devices:
   rb5009:
@@ -196,7 +233,7 @@ devices:
             (этап 5), VLAN, шлюзы, DHCP, NTP и PoE по портам (этап 6), firewall, NAT
             и сервисы управления (этап 7), trunk к crs310 и закреплённые аренды (этап 8),
             setup-сеть убрана, ether7 — MAIN (этап 12), кабель провайдера и MAC старого
-            роутера на ether8 (этап 13)
+            роутера на ether8 (этап 13), статические записи DNS (этап 14)
     psu: штатный, 48 В 2 А (96 Вт)   # на разъёме jack 49,2 В (снято 2026-12-15)
     poe_budget: 76 W         # psu1-poe-out-max-power: 96 Вт блок минус 20 Вт на плату; снято
                              # с устройства 2026-12-15. Потребители по расчёту ≈ 55 Вт
@@ -226,8 +263,8 @@ devices:
                              # filtering включён, у всех семи портов hardware offload, IGMP
                              # snooping выключен, RSTP (снято 2026-12-15). ether8 и SFP+ —
                              # вне bridge
-    dns_name: rb5009.home.xionix.xyz
-    web_name: router.home.xionix.xyz
+    dns_name: router.home.xionix.xyz
+    web_name: router-ui.home.xionix.xyz
     # Управление, применено на этапе 7, setup-сеть убрана на этапе 12; снято с устройства
     # 2026-12-15.
     management:
@@ -236,7 +273,10 @@ devices:
                              # api-ssl, reverse-proxy, REST API, bandwidth server, MAC ping
       available_from: [10.77.10.0/24]   # только MAIN; подсеть VPN добавит этап 15
       certificate: webfig    # самоподписанный, RSA 2048, имя rb5009.home.xionix.xyz и адрес
-                             # 10.77.10.1, действует до 2036-12-12; в выгрузку не попадает
+                             # 10.77.10.1, действует до 2036-12-12; в выгрузку не попадает.
+                             # Имя в нём — прежнее (до переименования 2026-12-15, теперь
+                             # router.home.xionix.xyz); не перевыпускался: сертификат
+                             # самоподписанный, браузер предупреждает в любом случае
       mac_access_list: MGMT  # список интерфейсов для MAC-доступа и обнаружения соседей:
                              # только vlan10-main. Проверено на этапе 12: с ПК в MAIN оба
                              # сервиса отвечают (scripts/mac-probe.py), WinBox с макбука
@@ -338,8 +378,8 @@ devices:
                              # При включении VLAN filtering линки портов не падали
     ntp_client: true         # включён на этапе 8 (decisions); сервер 10.77.10.1 приходит из
                              # аренды, статус synchronized (снято 2026-12-15)
-    dns_name: crs310.home.xionix.xyz
-    web_name: switch.home.xionix.xyz
+    dns_name: switch-main.home.xionix.xyz
+    web_name: switch-main-ui.home.xionix.xyz
     # Управление, применено на этапе 8, setup-сеть убрана на этапе 12; снято с устройства
     # 2026-12-15. Firewall на свитче нет: фильтрует роутер (decisions).
     management:
@@ -348,7 +388,9 @@ devices:
                              # api-ssl, reverse-proxy, REST API, bandwidth server, MAC ping
       available_from: [10.77.10.0/24]   # только MAIN; подсеть VPN добавит этап 15
       certificate: webfig    # самоподписанный, RSA 2048, имя crs310.home.xionix.xyz и адрес
-                             # 10.77.10.2, действует до 2036-12-12; в выгрузку не попадает
+                             # 10.77.10.2, действует до 2036-12-12; в выгрузку не попадает.
+                             # Имя в нём — прежнее (теперь switch-main.home.xionix.xyz), как
+                             # на rb5009
       mac_access_list: MGMT  # список интерфейсов для MAC-доступа и обнаружения соседей:
                              # только vlan10-main; проверено на этапе 12, как на rb5009
     interface_lists: [MGMT]
@@ -450,7 +492,7 @@ devices:
     mac: TODO
     ip: 10.77.20.11
     addressing: dhcp-reservation
-    dns_name: slzb.home.xionix.xyz
+    dns_name: iot-hub.home.xionix.xyz
     vlan: IOT
     internet: true           # обновление прошивок (requirements, U21)
     power: PoE от rb5009     # 802.3af (requirements, U23); потребление в ваттах не опубликовано
@@ -496,7 +538,7 @@ devices:
                              # в 5 минут, на деле через 3,5) — адрес появился через 40 с
                              # после того, как роутер начал отвечать
     web: https://10.77.10.20:8006/   # сертификат самоподписанный, выпущен на старый адрес
-    dns_name: m7.home.xionix.xyz
+    dns_name: server.home.xionix.xyz
     web_name: pve.home.xionix.xyz
     vlan: MAIN               # без тега: сам Proxmox
     tagged: [IOT]            # для интерфейса Home Assistant в IOT
@@ -518,8 +560,12 @@ devices:
                               # NordVPN сам принимает соединение для любого адреса —
                               # проверено 2026-12-15 на адресах 192.0.2.1 и 198.51.100.7.
                               # manual.mikrotik.com через него отвечает 403, напрямую — 200
-    tools: go-yq 4.54.1 (yq) — нужен scripts/ros.sh, scripts/pve.sh, scripts/snapshot.sh
-           и scripts/mac-probe.py (ему ещё python3); поставлен 2026-12-15
+    tools: go-yq 4.54.1 (yq) — нужен scripts/ros.sh, scripts/pve.sh, scripts/snapshot.sh,
+           scripts/dns.py и scripts/mac-probe.py (им ещё python3); поставлен 2026-12-15.
+           dig (пакет bind) — есть, нужен scripts/dns.py
+    dns: резолвер — только роутер (10.77.10.1), домен поиска home.xionix.xyz; оба — из аренды.
+         До этапа 14 в профиле NetworkManager «Wired connection 1» вручную стояли 8.8.8.8
+         и 1.1.1.1 (ipv4.dns) — убраны владельцем по гайду. Снято с ПК 2026-12-15
     firewall: нет — ufw установлен, но выключен (ENABLED=no); временный HTTP-сервер на pc
               (порт 8011) с сервера Proxmox отвечает. Проверено 2026-12-15
     mirrors_note: mirrors.manjaro.org и mirrors2.manjaro.org (единственные в mirrorlist) с ПК
@@ -552,8 +598,8 @@ devices:
     mac_wifi: 80:d1:ce:03:29:c6   # аппаратный MAC Wi-Fi (networksetup), владелец, 2026-12-15.
                               # В арендах Wi-Fi этапа 11 этого адреса не было: клиенты GS
                               # и GS-IoT приходили с частными адресами (2026-12-15)
-    ethernet_link: на этапе 6 адаптер поднимал линк 100 Мбит/с в ether1, ether2 и ether6 rb5009
-                   (журнал роутера, 2026-12-15); на этапах 3–4 в ether7 — 1 Гбит/с. Причина не
+    ethernet_link: на этапах 6 и 14 адаптер поднимал линк 100 Мбит/с в ether1, ether2 и ether6
+                   rb5009 (журнал роутера, 2026-12-15); на этапах 3–4 в ether7 — 1 Гбит/с. Причина не
                    выяснена — вероятно, другой патч-корд
     vlan: MAIN
     addressing: dhcp          # динамический пул MAIN
@@ -569,7 +615,7 @@ devices:
     addressing: dhcp-reservation
     vlan: IOT
     internet: true           # сейчас работает через своё облако (requirements, U21)
-    planned: отправка данных в локальный MQTT-брокер (mqtt.home.xionix.xyz); настройка
+    planned: отправка данных в локальный MQTT-брокер (iot-mqtt.home.xionix.xyz); настройка
              приходит на датчик через облако Qingping — после неё проверить, можно ли
              забрать интернет
     connected_to: Wi-Fi (сеть GS-IoT)
@@ -715,7 +761,7 @@ services:
     web_name: ha.home.xionix.xyz   # HTTPS на reverse-proxy, до HA — HTTP на порт 8123
     mqtt:
       broker: приложение Mosquitto в Home Assistant
-      dns_name: mqtt.home.xionix.xyz
+      dns_name: iot-mqtt.home.xionix.xyz
       ip: 10.77.20.10
       port: 1883/tcp         # с логином и паролем
   zigbee:
@@ -782,7 +828,7 @@ services:
     guest: LXC
     ip: 10.77.10.23
     addressing: dhcp-reservation
-    dns_name: proxy.home.xionix.xyz
+    dns_name: proxy-nord.home.xionix.xyz
     access: MAIN и клиенты WireGuard, без пароля
     ports: {http: 3128/tcp, socks5: 1080/tcp}
     exits: 1                 # один выход в NordVPN
@@ -803,7 +849,8 @@ services:
                    первая строка без даты)
     routeros_full: вручную при закрытии этапа, с паролем, вне git
     routeros_full_now: актуальные — after-stage-13.backup на rb5009 (снят 2026-12-15 16:33,
-                       с MAC на ether8) и flash/after-stage-12.backup на crs310 (свитч
+                       с MAC на ether8; без статических записей DNS этапа 14 — они
+                       возвращаются командой scripts/dns.py apply --only router) и flash/after-stage-12.backup на crs310 (свитч
                        с этапа 12 не менялся); у свитча постоянное хранилище — каталог
                        flash/. Копии на pc в secrets/ (вне git) —
                        rb5009-after-stage-13.backup и crs310-after-stage-12.backup. Там же

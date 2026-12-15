@@ -17,6 +17,31 @@ add address=10.77.10.0/24 comment=MAIN dns-server=10.77.10.1 domain=\
     home.xionix.xyz gateway=10.77.10.1 ntp-server=10.77.10.1
 add address=10.77.20.0/24 comment=IOT dns-server=10.77.20.1 domain=\
     home.xionix.xyz gateway=10.77.20.1 ntp-server=10.77.20.1
+/ip dns static
+add address=10.77.10.24 comment="ha: reverse-proxy" name=ha.home.xionix.xyz \
+    ttl=5m type=A
+add address=10.77.20.10 comment="iot-mqtt: home-assistant in IOT" name=\
+    iot-mqtt.home.xionix.xyz ttl=5m type=A
+add address=10.77.10.1 comment="inventory.yaml dns.records" name=\
+    router.home.xionix.xyz ttl=5m type=A
+add address=10.77.10.2 comment="inventory.yaml dns.records" name=\
+    switch-main.home.xionix.xyz ttl=5m type=A
+add address=10.77.10.20 comment="inventory.yaml dns.records" name=\
+    server.home.xionix.xyz ttl=5m type=A
+add address=10.77.10.23 comment="inventory.yaml dns.records" name=\
+    proxy-nord.home.xionix.xyz ttl=5m type=A
+add address=10.77.10.50 comment="inventory.yaml dns.records" name=\
+    pc.home.xionix.xyz ttl=5m type=A
+add address=10.77.20.11 comment="inventory.yaml dns.records" name=\
+    iot-hub.home.xionix.xyz ttl=5m type=A
+add address=10.77.10.24 comment="inventory.yaml dns.records" name=\
+    pve.home.xionix.xyz ttl=5m type=A
+add address=10.77.10.24 comment="inventory.yaml dns.records" name=\
+    unifi.home.xionix.xyz ttl=5m type=A
+add address=10.77.10.24 comment="inventory.yaml dns.records" name=\
+    router-ui.home.xionix.xyz ttl=5m type=A
+add address=10.77.10.24 comment="inventory.yaml dns.records" name=\
+    switch-main-ui.home.xionix.xyz ttl=5m type=A
 /ip pool
 add name=main ranges=10.77.10.100-10.77.10.199
 add name=iot ranges=10.77.20.200-10.77.20.249
