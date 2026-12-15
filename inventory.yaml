@@ -9,13 +9,14 @@
 # утверждённый дизайн (docs/design.md, причины — docs/decisions.md).
 #
 # ВАЖНО: адреса, VLAN и режимы портов ниже — целевой план. Применено пока только то, что
-# сделано на этапе 3: RB5009 обновлён и работает на стартовой конфигурации стенда (WAN на
-# ether8 за старым роутером, setup-сеть на ether7) — выгрузка в devices/rb5009/. VLAN, bridge,
-# DHCP домашних сетей и остальное ещё не настроены. Имена интерфейсов RB5009 сверены
-# с выгрузкой 2026-12-15; у CRS310 — умолчания RouterOS, сверить с его первой выгрузкой.
+# сделано на этапах 3 и 4: RB5009 и CRS310 обновлены и работают на стартовой конфигурации
+# стенда — RB5009: WAN на ether8 за старым роутером, setup-сеть на ether7; CRS310: плоский
+# bridge без VLAN, setup-порт ether8. Выгрузки — devices/rb5009/, devices/crs310/. VLAN,
+# DHCP домашних сетей и остальное ещё не настроены. Имена интерфейсов обоих устройств
+# сверены с выгрузками 2026-12-15.
 
 updated: 2026-12-15
-state: целевой план; применён этап 3 (стартовая конфигурация RB5009 в стенде)
+state: целевой план; применены этапы 3 и 4 (стартовая конфигурация RB5009 и CRS310 в стенде)
 
 wan:
   type: dhcp
@@ -45,9 +46,11 @@ addressing:
     - клиенты WireGuard — адрес задаётся в профиле клиента
 
 # ВРЕМЕННО, до этапа 12 (decisions, П2): сеть управления на время сборки стенда. Вне домашнего
-# префикса, чтобы остатки легко находились. Выбрано владельцем 2026-12-15; на RB5009 применено
-# 2026-12-15 по guides/03-rb5009-first-boot.md. На устройстве всё временное помечено
-# комментарием "setup: temporary, remove at stage 12".
+# префикса, чтобы остатки легко находились. Выбрано владельцем 2026-12-15; применено
+# 2026-12-15: на RB5009 — guides/03-rb5009-first-boot.md, на CRS310 —
+# guides/04-crs310-first-boot.md. На устройствах всё временное помечено комментарием
+# "setup: temporary, remove at stage 12"; без комментария — только DNS свитча
+# (/ip dns set servers=192.168.77.1).
 setup_net:
   temporary: true
   remove_at: этап 12
@@ -55,10 +58,22 @@ setup_net:
   gateway: 192.168.77.1      # rb5009, setup-порт
   dhcp_pool: 192.168.77.100-192.168.77.199
   dns: 192.168.77.1
-  interface_list: SETUP      # список интерфейсов на rb5009
+  interface_list: SETUP      # список интерфейсов на rb5009 и на crs310
   ports:
     rb5009: ether7           # вне bridge; по дизайну порт уйдёт в MAIN (этап 12)
-    crs310: TBD              # выбирается на этапе 4; предложение из П2 — ether8
+    crs310: ether8           # вне bridge; как предложено в П2; по дизайну порт уйдёт в MAIN
+                             # (этап 12)
+  addresses:                 # статикой на setup-портах
+    rb5009: 192.168.77.1
+    crs310: 192.168.77.2     # шлюз и DNS свитча на время стенда — rb5009 (192.168.77.1)
+  # Кабели стенда на этапах 4–7, собраны 2026-12-15 (проверено по соседям и линкам из
+  # вывода устройств).
+  cabling:
+    - rb5009/ether7 -> crs310/ether1   # setup-сеть приходит в bridge свитча
+    - crs310/ether8 -> crs310/ether7   # патч-корд: setup-порт свитча включён в его же bridge,
+                                       # иначе до адреса свитча не дотянуться с ПК. Вынуть до
+                                       # того, как ether8 попадёт в bridge, — иначе петля
+    - pc -> crs310/ether3              # ПК получает адрес из dhcp_pool (2026-12-15: .198)
 
 vlans:
   MAIN:
@@ -154,7 +169,9 @@ devices:
     os: RouterOS
     firmware: 7.25.3         # RouterOS stable и RouterBOOT, обновлено 2026-12-15
     serial: HN20BXMKR3C
-    timezone: Europe/Minsk   # из выгрузки 2026-12-15; гайдом не задавался
+    timezone: Europe/Minsk   # из выгрузки 2026-12-15; гайдом не задавался. По документации
+                             # RouterOS определяет пояс сам (time-zone-autodetect включён по
+                             # умолчанию) — вероятно, так он и появился
     device_mode: home        # решение владельца — оставить (decisions); снято 2026-12-15; выключены scheduler, fetch, sniffer, email,
                              # bandwidth-test, romon, socks, proxy, hotspot, zerotier, container
     mac: 38:32:7A:55:A6:C5   # ether1; дальше по порядку: ether2 …:C6 — ether8 …:CC,
@@ -164,7 +181,8 @@ devices:
     addressing: static       # сам сервер DHCP
     dns_name: rb5009.home.xionix.xyz
     web_name: router.home.xionix.xyz
-    connected_to: провайдер через ether8 (см. wan); в стенде — ether8 в LAN old-router
+    connected_to: провайдер через ether8 (см. wan); в стенде — ether8 в LAN old-router,
+                  ether7 — в crs310/ether1
     ports:                   # vlan — VLAN без тега; tagged — VLAN с тегом
       ether1:                # 2.5G
         to: crs310/ether1
@@ -206,7 +224,8 @@ devices:
         mode: access
         vlan: MAIN
         poe_out: false
-        temporary: setup-порт вне bridge до этапа 12 (см. setup_net)
+        temporary: setup-порт вне bridge до этапа 12 (см. setup_net); в стенде в него
+                   включён crs310/ether1
       ether8:
         to: провайдер (WAN)  # до перехода на GPON-стик; затем порт уходит под MAIN
         mode: routed         # вне bridge
@@ -220,21 +239,37 @@ devices:
   crs310:
     model: MikroTik CRS310-8G+2S+IN
     role: свитч
-    status: есть, ещё не в работе
-    os: RouterOS             # не SwOS: нужны SSH и текстовая выгрузка (requirements, U30)
-    firmware: TODO           # при первом включении обновить до актуальной stable
-    mac: TODO
+    revision: r2             # снято с устройства 2026-12-15
+    status: в стенде за rb5009, стартовая конфигурация (этап 4)
+    arch: arm                # ARM 32bit — пакет routeros-<версия>-arm.npk, не arm64, как у
+                             # rb5009 (снято 2026-12-15)
+    storage: 32 MB           # флеш; свободно 18,6 МБ при 7.25.3 (снято 2026-12-15)
+    switch_chip: Marvell-98DX226S   # switch1; l3-hw-offloading выключен (снято 2026-12-15)
+    os: RouterOS             # не SwOS: нужны SSH и текстовая выгрузка (requirements, U30);
+                             # boot-os=router-os (снято 2026-12-15)
+    firmware: 7.25.3         # RouterOS stable и RouterBOOT, обновлено 2026-12-15
+    serial: HN20BS6HEVP
+    timezone: Europe/Minsk   # автоопределение RouterOS (time-zone-autodetect=yes), из выгрузки
+    device_mode: basic       # заводской, не менялся; снято 2026-12-15; выключены
+                             # bandwidth-test, socks, proxy, hotspot, zerotier, container
+    mac: 38:32:7A:53:D4:46   # ether1 и bridge (admin-mac); дальше по порядку: ether2 …:47 —
+                             # ether8 …:4D, sfp-sfpplus1 …:4E, sfp-sfpplus2 …:4F (снято
+                             # 2026-12-15)
     ip: 10.77.10.2
+    ip_now: 192.168.77.2     # ВРЕМЕННО, до этапа 8: адрес управления в setup-сети, на ether8
     addressing: dhcp-reservation   # DHCP-клиент на VLAN-интерфейсе MAIN
     dns_name: crs310.home.xionix.xyz
     web_name: switch.home.xionix.xyz
-    connected_to: rb5009/ether1
+    connected_to: rb5009/ether1   # целевое; в стенде до этапа 8 — rb5009/ether7
+    # Режимы портов ниже — целевые (этап 8). Сейчас ether1–ether7 и оба SFP+ — плоский bridge
+    # без VLAN с hardware offload, ether8 — вне bridge.
     ports:                   # все медные порты 2.5G, SFP+ — 10G
       ether1:
         to: rb5009/ether1
         mode: trunk
         vlan: —
         tagged: [MAIN, IOT]
+        temporary: до этапа 8 включён в rb5009/ether7 (см. setup_net.cabling)
       ether2:
         to: ninkear-m7
         mode: hybrid
@@ -247,8 +282,16 @@ devices:
       ether4: {to: свободен, mode: access, vlan: MAIN}
       ether5: {to: свободен, mode: access, vlan: MAIN}
       ether6: {to: свободен, mode: access, vlan: MAIN}
-      ether7: {to: свободен, mode: access, vlan: MAIN}
-      ether8: {to: свободен, mode: access, vlan: MAIN}
+      ether7:
+        to: свободен
+        mode: access
+        vlan: MAIN
+        temporary: до этапа 8 в него включён патч-корд из crs310/ether8
+      ether8:
+        to: свободен
+        mode: access
+        vlan: MAIN
+        temporary: setup-порт вне bridge до этапа 12 (см. setup_net)
       sfp-sfpplus1: {to: свободен, mode: access, vlan: MAIN}   # «остальные порты — под MAIN»
       sfp-sfpplus2: {to: свободен, mode: access, vlan: MAIN}
 
@@ -323,11 +366,14 @@ devices:
     wake_on_lan: нужен        # будить из отъезда (requirements, U18)
     mac: 10:ff:e0:2e:11:d9    # enp4s0; снято с ПК, 2026-12-15
     ip: 10.77.10.50
-    ip_now: 192.168.0.101     # аренда DHCP старого роутера, линк 100 Мбит/с (2026-12-15)
+    ip_now: 192.168.77.198    # ВРЕМЕННО, до этапа 8: динамическая аренда setup-сети на
+                              # rb5009, может смениться; линк 2,5 Гбит/с (2026-12-15).
+                              # До этапа 4 — 192.168.0.101 в старой сети, линк 100 Мбит/с
     addressing: dhcp-reservation
     dns_name: pc.home.xionix.xyz
     vlan: MAIN
-    connected_to: crs310/ether3   # целевой порт; сейчас ПК в старой сети, кабелем в old-router
+    connected_to: crs310/ether3   # с этапа 4; интернет идёт через стенд: crs310 → rb5009 →
+                                  # old-router
 
   macbook:
     model: MacBook            # точная модель — TODO
@@ -335,7 +381,9 @@ devices:
           и проверки портов (владелец, 2026-12-15); в отъезде — клиент WireGuard
           (requirements, R2)
     status: есть
-    mac: TODO
+    hostname: xio-mbp         # из аренды DHCP на rb5009, 2026-12-15
+    mac: 00:E0:4C:68:00:9D    # Ethernet-адаптер (префикс Realtek); из аренды DHCP на rb5009,
+                              # 2026-12-15. MAC Wi-Fi — TODO
     vlan: MAIN
     addressing: dhcp          # динамический пул MAIN
     connected_to: Wi-Fi; кабелем — куда нужно при настройке и проверках (владелец, 2026-12-15)
