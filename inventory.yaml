@@ -9,22 +9,24 @@
 # утверждённый дизайн (docs/design.md, причины — docs/decisions.md).
 #
 # ВАЖНО: адреса, VLAN и режимы портов ниже — целевой план. Применено пока только то, что
-# сделано на этапах 3–9: RB5009 и CRS310 обновлены и работают в стенде — RB5009: WAN на ether8
+# сделано на этапах 3–10: RB5009 и CRS310 обновлены и работают в стенде — RB5009: WAN на ether8
 # за старым роутером, setup-сеть на ether7, bridge с VLAN filtering на ether1–ether6, шлюзы
 # и DHCP MAIN и IOT, NTP, PoE по портам, firewall и NAT по дизайну, сервисы управления
 # (этап 7); CRS310: bridge с VLAN filtering, trunk к роутеру, адрес управления арендой в MAIN,
 # сервисы управления, setup-порт ether8 (этап 8); на обоих — вход по SSH-ключам
 # и пользователь только для чтения; сервер Proxmox включён в crs310/ether2, хост — в MAIN
-# с адресом по аренде, bridge VLAN-aware (этап 9). Выгрузки — devices/rb5009/, devices/crs310/,
-# devices/ninkear-m7/, обновляются scripts/snapshot.sh. Сервисы на сервере (кроме тестовой VM
-# Home Assistant), точки Wi-Fi и остальное ещё не подключены. Имена интерфейсов сверены
+# с адресом по аренде, bridge VLAN-aware (этап 9); на сервере — VM контроллера UniFi
+# (этап 10). Выгрузки — devices/rb5009/, devices/crs310/, devices/ninkear-m7/, обновляются
+# scripts/snapshot.sh. Остальные сервисы на сервере (кроме тестовой VM Home Assistant), точки
+# Wi-Fi и остальное ещё не подключены. Имена интерфейсов сверены
 # с выгрузками 2026-12-15.
 
 updated: 2026-12-15
-state: целевой план; применены этапы 3–9 (стартовая конфигурация RB5009 и CRS310 в стенде,
+state: целевой план; применены этапы 3–10 (стартовая конфигурация RB5009 и CRS310 в стенде,
        SSH по ключам, scripts/snapshot.sh; на RB5009 — VLAN, шлюзы, DHCP, NTP, PoE по портам,
        firewall, NAT и сервисы управления; на CRS310 — VLAN, trunk, адрес в MAIN, сервисы
-       управления; основной ПК — в MAIN; сервер Proxmox — в MAIN, bridge VLAN-aware)
+       управления; основной ПК — в MAIN; сервер Proxmox — в MAIN, bridge VLAN-aware; VM
+       контроллера UniFi)
 
 wan:
   type: dhcp
@@ -235,8 +237,10 @@ devices:
                   ether1 — trunk в crs310/ether1 (с этапа 8, линк 2,5 Гбит/с), ether7 —
                   в crs310/ether8 (setup-сеть)
     # Закреплённые аренды на сервере main: pc (10.77.10.50) и crs310 (10.77.10.2) — этап 8,
-    # ninkear-m7 (10.77.10.20) — этап 9; комментарий аренды — имя устройства из этого файла. Аренда находит клиента
-    # по одному MAC, хотя оба шлют client-id (проверено 2026-12-15).
+    # ninkear-m7 (10.77.10.20) — этап 9, unifi-controller (10.77.10.22) — этап 10; комментарий
+    # аренды — имя устройства или сервиса из этого файла. Аренда находит клиента по одному MAC,
+    # какой бы client-id он ни слал: и вида 1:<MAC> (pc, crs310), и DUID (ff:…, systemd-networkd
+    # в VM контроллера) — проверено 2026-12-15.
     # Режимы ether1–ether6 применены на этапе 6 и совпадают с выгрузкой 2026-12-15; PoE:
     # ether2–ether6 — auto-on, ether1, ether7, ether8 — off.
     ports:                   # vlan — VLAN без тега; tagged — VLAN с тегом
@@ -664,10 +668,43 @@ services:
   unifi-controller:
     host: ninkear-m7
     guest: VM (Debian 13, UniFi OS Server)
-    ip: 10.77.10.22
+    status: работает с этапа 10 (guides/10-unifi-controller.md), применено и снято 2026-12-15.
+            Точки ещё не подключались — этап 11
+    vmid: 122                # 100 + последний октет адреса MAIN; выбрано на этапе 10
+    name: unifi-controller   # имя VM и имя хоста в Debian; оно же — комментарий аренды на rb5009
+    mac: BC:24:11:77:10:22   # задан вручную (префикс Proxmox), virtio, vmbr0 без тега
+    resources: 2 ядра (cpu host), 4 ГБ RAM, диск 50 ГБ на local-lvm; в VM — swap-файл 2 ГБ,
+               /tmp на диске (tmp.mount замаскирован), часовой пояс Europe/Minsk
+    onboot: true             # при перезагрузке сервера 2026-12-15 запущена pve-guests сразу
+                             # после VM 100; веб-интерфейс ответил сам
+    os: Debian 13, облачный образ debian-13-generic-amd64 (cloud-init); гостевой агент включён
+    ssh: с pc — имя unifi в ~/.ssh/config, пользователь debian, ключ ~/.ssh/xio-pc; пароля нет
+         (консоль — qm guest passwd и qm terminal с хоста). Пользователя claude в VM нет —
+         Claude проверяет контроллер снаружи
+    version: UniFi OS Server 6.0.24, Network 10.6.109 (из комплекта; владелец, 2026-12-15).
+             U7 Lite требует Network 9.0.114+. На Network 11 не обновлялись
+    console_name: homenet    # имя контроллера, задано в мастере
+    account: локальная учётная запись администратора, без учётной записи UI; Remote Management
+             выключен. Снаружи видно (GET /api/system без входа, 2026-12-15) — cloudConnected,
+             remoteAccessEnabled и isSsoEnabled равны false, deviceState — setup (вероятно,
+             так выглядит контроллер без привязки к UI; не проверено). Пароль — у владельца, вне git
+    backup: автобэкап по расписанию включён владельцем — раз в неделю, локально, на диск VM
+            (Settings → Control Plane → Backups); где лежат файлы — не выяснено. В vzdump VM
+            пока не входит — этап 23
+    service: systemd uosserver (enabled); контейнер podman под пользователем uosserver;
+             остановить и запустить — sudo systemctl stop|start uosserver
+    geo_block: с домашнего адреса fw-download.ubnt.com, unifi.ui.com и apt.artifacts.ui.com
+               отвечают 451 (региональное ограничение), через NordVPN открываются;
+               fw-update.ubnt.com и account.ui.com отвечают напрямую. Проверено с pc 2026-12-15.
+               Установщик скачан на pc через local_proxy и скопирован в VM
+    ip: 10.77.10.22          # аренда на rb5009 закреплена за MAC; получен 2026-12-15
     addressing: dhcp-reservation
     web_name: unifi.home.xionix.xyz
-    web_port: TODO           # 11443 или 11143 — источники Ubiquiti расходятся, проверить
+    web: https://10.77.10.22:11443/   # сертификат самоподписанный
+    web_port: 11443          # проверено 2026-12-15; 11143 из статей Ubiquiti не слушается
+    ports: {inform: 8080/tcp, discovery: 10001/udp, stun: 3478/udp}   # для этапа 11; 8080
+                             # с pc отвечает (HTTP 400 на пустой запрос), UDP — по выводу
+                             # шага 3 гайда, принято со слов владельца
   wireproxy:
     host: ninkear-m7
     guest: LXC
