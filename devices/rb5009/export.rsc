@@ -1,4 +1,4 @@
-# 2026-12-15 01:56:28 by RouterOS 7.25.3
+# by RouterOS 7.25.3
 # software id = KSTT-J998
 #
 # model = RB5009UPr+S+
@@ -11,14 +11,27 @@ set discover-interface-list=SETUP
 /ipv6 settings
 set disable-ipv6=yes
 /ip dhcp-server network
+add address=10.77.10.0/24 comment=MAIN dns-server=10.77.10.1 domain=\
+    home.xionix.xyz gateway=10.77.10.1 ntp-server=10.77.10.1
+add address=10.77.20.0/24 comment=IOT dns-server=10.77.20.1 domain=\
+    home.xionix.xyz gateway=10.77.20.1 ntp-server=10.77.20.1
 add address=192.168.77.0/24 comment="setup: temporary, remove at stage 12" \
     dns-server=192.168.77.1 gateway=192.168.77.1
 /ip pool
 add comment="setup: temporary, remove at stage 12" name=setup ranges=\
     192.168.77.100-192.168.77.199
+add name=main ranges=10.77.10.100-10.77.10.199
+add name=iot ranges=10.77.20.200-10.77.20.249
+/interface bridge
+add admin-mac=38:32:7A:55:A6:C5 auto-mac=no frame-types=\
+    admit-only-vlan-tagged name=bridge vlan-filtering=yes
 /interface ethernet
+set [ find default-name=ether1 ] poe-out=off
 set [ find default-name=ether7 ] poe-out=off
 set [ find default-name=ether8 ] poe-out=off
+/interface vlan
+add interface=bridge name=vlan10-main vlan-id=10
+add interface=bridge name=vlan20-iot vlan-id=20
 /interface list member
 add interface=ether8 list=WAN
 add comment="setup: temporary, remove at stage 12" interface=ether7 list=\
@@ -26,11 +39,16 @@ add comment="setup: temporary, remove at stage 12" interface=ether7 list=\
 /ip address
 add address=192.168.77.1/24 comment="setup: temporary, remove at stage 12" \
     interface=ether7 network=192.168.77.0
+add address=10.77.10.1/24 comment=MAIN interface=vlan10-main network=\
+    10.77.10.0
+add address=10.77.20.1/24 comment=IOT interface=vlan20-iot network=10.77.20.0
 /ip dhcp-client
 add comment=WAN interface=ether8 name=client1 use-peer-dns=no use-peer-ntp=no
 /ip dhcp-server
 add address-pool=setup comment="setup: temporary, remove at stage 12" \
     interface=ether7 lease-time=1h name=setup
+add address-pool=main interface=vlan10-main lease-time=1d name=main
+add address-pool=iot interface=vlan20-iot lease-time=1h name=iot
 /ip dns
 set allow-remote-requests=yes servers=1.1.1.1,9.9.9.9
 /ip firewall filter
@@ -59,7 +77,35 @@ add action=masquerade chain=srcnat comment="nat: masquerade to WAN" \
 set time-zone-name=Europe/Minsk
 /system identity
 set name=rb5009
+/system ntp client
+set enabled=yes
+/system ntp server
+set enabled=yes
+/system ntp client servers
+add address=time.cloudflare.com
+add address=pool.ntp.org
 /tool mac-server
 set allowed-interface-list=SETUP
 /tool mac-server mac-winbox
 set allowed-interface-list=SETUP
+/user group
+add name=readonly policy="ssh,read,!local,!telnet,!ftp,!reboot,!write,!policy,\
+    !test,!winbox,!password,!web,!sniff,!sensitive,!api,!romon,!rest-api"
+/user ssh-keys
+add info=claude@homenet key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDonOSwRe91Td\
+    H6s9mVnndV3tTbP0zR8Yfp0xVYMjUD2 claude@homenet" user=claude
+add info=xionix@xio key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL7nBTSd+Rjr8X2Nw\
+    ZJaXuE1GZNAzaJvnH0mA4Di4tuw xionix@xio" user=admin
+/interface bridge port
+add bridge=bridge comment="trunk: crs310" frame-types=admit-only-vlan-tagged \
+    interface=ether1
+add bridge=bridge comment="hybrid: ap1" interface=ether2 pvid=10
+add bridge=bridge comment="hybrid: ap2" interface=ether3 pvid=10
+add bridge=bridge comment="hybrid: ap3" interface=ether4 pvid=10
+add bridge=bridge comment="hybrid: ap4" interface=ether5 pvid=10
+add bridge=bridge comment="access IOT: slzb-mr5u" frame-types=\
+    admit-only-untagged-and-priority-tagged interface=ether6 pvid=20
+/interface bridge vlan
+add bridge=bridge comment=MAIN tagged=bridge,ether1 vlan-ids=10
+add bridge=bridge comment=IOT tagged=\
+    bridge,ether1,ether2,ether3,ether4,ether5 vlan-ids=20

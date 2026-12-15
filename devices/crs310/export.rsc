@@ -1,4 +1,4 @@
-# 2026-12-15 03:21:56 by RouterOS 7.25.3
+# by RouterOS 7.25.3
 # software id = 38MS-04YD
 #
 # model = CRS310-8G+2S+
@@ -30,6 +30,14 @@ set name=crs310
 set allowed-interface-list=SETUP
 /tool mac-server mac-winbox
 set allowed-interface-list=SETUP
+/user group
+add name=readonly policy="ssh,read,!local,!telnet,!ftp,!reboot,!write,!policy,\
+    !test,!winbox,!password,!web,!sniff,!sensitive,!api,!romon,!rest-api"
+/user ssh-keys
+add info=claude@homenet key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDonOSwRe91Td\
+    H6s9mVnndV3tTbP0zR8Yfp0xVYMjUD2 claude@homenet" user=claude
+add info=xionix@xio key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL7nBTSd+Rjr8X2Nw\
+    ZJaXuE1GZNAzaJvnH0mA4Di4tuw xionix@xio" user=admin
 /interface bridge port
 add bridge=bridge interface=ether1
 add bridge=bridge interface=ether2

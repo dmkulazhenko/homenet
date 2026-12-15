@@ -9,14 +9,17 @@
 # утверждённый дизайн (docs/design.md, причины — docs/decisions.md).
 #
 # ВАЖНО: адреса, VLAN и режимы портов ниже — целевой план. Применено пока только то, что
-# сделано на этапах 3 и 4: RB5009 и CRS310 обновлены и работают на стартовой конфигурации
-# стенда — RB5009: WAN на ether8 за старым роутером, setup-сеть на ether7; CRS310: плоский
-# bridge без VLAN, setup-порт ether8. Выгрузки — devices/rb5009/, devices/crs310/. VLAN,
-# DHCP домашних сетей и остальное ещё не настроены. Имена интерфейсов обоих устройств
-# сверены с выгрузками 2026-12-15.
+# сделано на этапах 3–6: RB5009 и CRS310 обновлены и работают в стенде — RB5009: WAN на ether8
+# за старым роутером, setup-сеть на ether7, bridge с VLAN filtering на ether1–ether6, шлюзы
+# и DHCP MAIN и IOT, NTP, PoE по портам (firewall для MAIN и IOT — этап 7); CRS310: плоский
+# bridge без VLAN, setup-порт ether8; на обоих — вход по SSH-ключам и пользователь только для
+# чтения. Выгрузки — devices/rb5009/, devices/crs310/, обновляются scripts/snapshot.sh.
+# Firewall по дизайну, VLAN на свитче и остальное ещё не настроены. Имена интерфейсов обоих
+# устройств сверены с выгрузками 2026-12-15.
 
 updated: 2026-12-15
-state: целевой план; применены этапы 3 и 4 (стартовая конфигурация RB5009 и CRS310 в стенде)
+state: целевой план; применены этапы 3–6 (стартовая конфигурация RB5009 и CRS310 в стенде,
+       SSH по ключам, scripts/snapshot.sh; на RB5009 — VLAN, шлюзы, DHCP, NTP, PoE по портам)
 
 wan:
   type: dhcp
@@ -81,6 +84,9 @@ vlans:
     subnet: 10.77.10.0/24
     gateway: 10.77.10.1
     dhcp_pool: 10.77.10.100-10.77.10.199
+    dhcp_lease: 1d           # выбрано на этапе 6 (decisions): аренда переживает перезагрузку роутера
+    interface: vlan10-main   # VLAN-интерфейс на bridge rb5009; пул и DHCP-сервер — main.
+                             # Применено на этапе 6, снято с устройства 2026-12-15
     dns: 10.77.10.1
     ntp: 10.77.10.1
     domain: home.xionix.xyz
@@ -98,6 +104,10 @@ vlans:
     subnet: 10.77.20.0/24
     gateway: 10.77.20.1
     dhcp_pool: 10.77.20.200-10.77.20.249
+    dhcp_lease: 1h           # выбрано на этапе 6 (decisions): устройство из динамического пула
+                             # переходит на закреплённый адрес за полчаса, без перезагрузки
+    interface: vlan20-iot    # VLAN-интерфейс на bridge rb5009; пул и DHCP-сервер — iot.
+                             # Применено на этапе 6, снято с устройства 2026-12-15
     dns: 10.77.20.1
     ntp: 10.77.20.1
     domain: home.xionix.xyz
@@ -162,7 +172,8 @@ devices:
   rb5009:
     model: MikroTik RB5009UPr+S+IN
     role: роутер, PoE для точек Wi-Fi и SLZB-MR5U
-    status: в стенде за старым роутером, стартовая конфигурация (этап 3)
+    status: в стенде за старым роутером; стартовая конфигурация (этап 3), SSH по ключам
+            (этап 5), VLAN, шлюзы, DHCP, NTP и PoE по портам (этап 6)
     psu: штатный, 48 В 2 А (96 Вт)   # на разъёме jack 49,2 В (снято 2026-12-15)
     poe_budget: 76 W         # psu1-poe-out-max-power: 96 Вт блок минус 20 Вт на плату; снято
                              # с устройства 2026-12-15. Потребители по расчёту ≈ 55 Вт
@@ -179,10 +190,17 @@ devices:
     ip: 10.77.10.1
     ips: {MAIN: 10.77.10.1, IOT: 10.77.20.1, VPN: 10.77.99.1}
     addressing: static       # сам сервер DHCP
+    bridge: bridge           # имя bridge; MAC закреплён равным MAC ether1 (admin-mac), как на
+                             # crs310 — он же MAC шлюзов MAIN и IOT. Применено на этапе 6:
+                             # ether1–ether6 в bridge, VLAN filtering включён, у всех шести
+                             # портов hardware offload, IGMP snooping выключен, RSTP (снято
+                             # 2026-12-15). ether7 и ether8 — вне bridge
     dns_name: rb5009.home.xionix.xyz
     web_name: router.home.xionix.xyz
     connected_to: провайдер через ether8 (см. wan); в стенде — ether8 в LAN old-router,
                   ether7 — в crs310/ether1
+    # Режимы ether1–ether6 применены на этапе 6 и совпадают с выгрузкой 2026-12-15; PoE:
+    # ether2–ether6 — auto-on, ether1, ether7, ether8 — off.
     ports:                   # vlan — VLAN без тега; tagged — VLAN с тегом
       ether1:                # 2.5G
         to: crs310/ether1
@@ -240,7 +258,7 @@ devices:
     model: MikroTik CRS310-8G+2S+IN
     role: свитч
     revision: r2             # снято с устройства 2026-12-15
-    status: в стенде за rb5009, стартовая конфигурация (этап 4)
+    status: в стенде за rb5009, стартовая конфигурация (этап 4), SSH по ключам (этап 5)
     arch: arm                # ARM 32bit — пакет routeros-<версия>-arm.npk, не arm64, как у
                              # rb5009 (снято 2026-12-15)
     storage: 32 MB           # флеш; свободно 18,6 МБ при 7.25.3 (снято 2026-12-15)
@@ -363,6 +381,13 @@ devices:
                               # устройствам; интернет на нём нужен на всех этапах
                               # (владелец, 2026-12-15)
     status: есть
+    local_proxy: wireproxy на 127.0.0.1:25345   # через него ходит Claude Code (HTTPS_PROXY);
+                              # снято с ПК 2026-12-15
+    tools: go-yq 4.54.1 (yq) — нужен scripts/ros.sh и scripts/snapshot.sh; поставлен 2026-12-15
+    mirrors_note: mirrors.manjaro.org и mirrors2.manjaro.org (единственные в mirrorlist) с ПК
+                  напрямую не отвечают по TCP 80/443, ping проходит; через local_proxy и на
+                  других зеркалах (mirror.datacenter.by, ftp.gwdg.de) всё работает. Причина не
+                  выяснена; было ли так до переезда ПК в стенд — неизвестно (2026-12-15)
     wake_on_lan: нужен        # будить из отъезда (requirements, U18)
     mac: 10:ff:e0:2e:11:d9    # enp4s0; снято с ПК, 2026-12-15
     ip: 10.77.10.50
@@ -376,14 +401,20 @@ devices:
                                   # old-router
 
   macbook:
-    model: MacBook            # точная модель — TODO
+    model: MacBook Pro, Mac17,2   # владелец (system_profiler), 2026-12-15
     role: ноутбук владельца; при внедрении — второе устройство для шагов без интернета
           и проверки портов (владелец, 2026-12-15); в отъезде — клиент WireGuard
           (requirements, R2)
     status: есть
     hostname: xio-mbp         # из аренды DHCP на rb5009, 2026-12-15
     mac: 00:E0:4C:68:00:9D    # Ethernet-адаптер (префикс Realtek); из аренды DHCP на rb5009,
-                              # 2026-12-15. MAC Wi-Fi — TODO
+                              # 2026-12-15
+    mac_wifi: 80:d1:ce:03:29:c6   # аппаратный MAC Wi-Fi (networksetup), владелец, 2026-12-15.
+                              # В сети Wi-Fi macOS может показывать другой, частный адрес —
+                              # сверить при подключении к GS (этап 11)
+    ethernet_link: на этапе 6 адаптер поднимал линк 100 Мбит/с в ether1, ether2 и ether6 rb5009
+                   (журнал роутера, 2026-12-15); на этапах 3–4 в ether7 — 1 Гбит/с. Причина не
+                   выяснена — вероятно, другой патч-корд
     vlan: MAIN
     addressing: dhcp          # динамический пул MAIN
     connected_to: Wi-Fi; кабелем — куда нужно при настройке и проверках (владелец, 2026-12-15)
@@ -420,12 +451,41 @@ wifi_clients:
     - Wi-Fi-устройства умного дома (известные — в devices)
 
 # Доступ Claude для чтения (requirements, U30)
+# Применено 2026-12-15 (guides/05-ssh-keys-snapshot.md); пользователь, группа и ключи сняты
+# с обоих устройств под claude в тот же день. Этот раздел читают scripts/ros.sh
+# и scripts/snapshot.sh.
 readonly_access:
   method: SSH по ключу, пользователь только для чтения
   from: pc                   # основной ПК, на нём запускается Claude Code (владелец, 2026-12-15)
   devices: [rb5009, crs310]
-  group_policy: [read, ssh]  # своя группа; встроенная read включает reboot и sensitive
-  user: TBD                  # ещё не заведён
+  group: readonly            # своя группа; встроенная read включает reboot и sensitive
+  group_policy: [read, ssh]  # прав test нет: ping и другие тесты с устройства недоступны;
+                             # для полного /export этих прав хватает (проверено на 7.25.3)
+  user: claude               # пароль случайный, нигде не сохранён; вход — только по ключу
+  key: ~/.ssh/homenet_claude # приватный ключ на pc, вне репозитория; ed25519, без пароля
+  key_fingerprint: SHA256:7jTMfCKzhuMtgLM5IprQ3CuOGfkpRXERyHF09oPTOdw
+  address_source: setup      # откуда скрипты берут адрес устройства:
+                             #   setup — setup_net.addresses.<имя> (до этапа 8),
+                             #   main  — devices.<имя>.ip
+  host_keys: devices/<имя>/known_hosts   # публичные ключи хостов SSH (ed25519), сняты
+                                         # ssh-keyscan 2026-12-15; меняются при сбросе устройства
+  host_key_fingerprints:                 # /ip/ssh/print, host-key-fingerprint, 2026-12-15
+    rb5009: SHA256:STrDoNWDxrxvark6mnzVDzcY7X/dyxrQvttSF7Vifj0
+    crs310: SHA256:Zj6rBFa0uXeLer5Oxq+g9rzcCmgXBO/V5JRxyy1fJQU
+  ssh_settings: заводские — password-authentication=yes-if-no-key (у кого есть ключ, тому
+                SSH пароль не предлагает), strong-crypto=no, forwarding-enabled=no;
+                сняты с обоих устройств 2026-12-15
+
+# Вход владельца по SSH, применено 2026-12-15 (guides/05): пользователь admin на обоих
+# устройствах, ключ ~/.ssh/xio-pc на pc (ed25519); SSH-агента на pc нет. По паролю SSH admin
+# не пускает; запасной вход — admin по паролю через WinBox или WebFig. WinBox на pc не
+# установлен — он на макбуке.
+owner_access:
+  user: admin
+  key: ~/.ssh/xio-pc         # тот же ключ, что для Proxmox в ~/.ssh/config на pc
+  key_fingerprint: SHA256:JwzufXJgxRG1sv96LDOLtU2+reAP7wYnT8cSvap0xv0
+  ssh_config: блок "homenet" в ~/.ssh/config на pc — имена rb5009 и crs310 с адресами
+              setup-сети; поправить при смене адресов (этапы 8 и 12)
 
 services:
   dhcp:
@@ -434,6 +494,10 @@ services:
     host: rb5009             # кэш и пересылка наружу (dns.upstream), без фильтрации рекламы
   ntp:
     host: rb5009             # сервер времени для MAIN и IOT; NTP-запросы из IOT наружу — на роутер
+    upstream: [time.cloudflare.com, pool.ntp.org]   # откуда время берёт сам роутер; выбрано на
+                             # этапе 6 (decisions). Клиент и сервер NTP включены, статус
+                             # synchronized (снято 2026-12-15); из MAIN и IOT сервер закрыт
+                             # firewall до этапа 7
   wireguard-server:
     host: rb5009             # доступ в домашнюю сеть извне
     listen_port: 32123/udp
@@ -500,7 +564,8 @@ services:
   sunshine:
     host: pc
   backups:
-    routeros_text: devices/<имя>/ в git, через scripts/snapshot.sh
+    routeros_text: devices/<имя>/export.rsc в git, через scripts/snapshot.sh (концы строк LF,
+                   первая строка без даты)
     routeros_full: вручную при закрытии этапа, с паролем, вне git
     proxmox_guests: vzdump на локальный SSD ninkear-m7   # решение владельца; внешнего диска нет
 
