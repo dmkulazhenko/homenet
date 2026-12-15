@@ -9,18 +9,20 @@
 # утверждённый дизайн (docs/design.md, причины — docs/decisions.md).
 #
 # ВАЖНО: адреса, VLAN и режимы портов ниже — целевой план. Применено пока только то, что
-# сделано на этапах 3–7: RB5009 и CRS310 обновлены и работают в стенде — RB5009: WAN на ether8
+# сделано на этапах 3–8: RB5009 и CRS310 обновлены и работают в стенде — RB5009: WAN на ether8
 # за старым роутером, setup-сеть на ether7, bridge с VLAN filtering на ether1–ether6, шлюзы
 # и DHCP MAIN и IOT, NTP, PoE по портам, firewall и NAT по дизайну, сервисы управления
-# (этап 7); CRS310: плоский bridge без VLAN, setup-порт ether8; на обоих — вход по SSH-ключам
+# (этап 7); CRS310: bridge с VLAN filtering, trunk к роутеру, адрес управления арендой в MAIN,
+# сервисы управления, setup-порт ether8 (этап 8); на обоих — вход по SSH-ключам
 # и пользователь только для чтения. Выгрузки — devices/rb5009/, devices/crs310/, обновляются
-# scripts/snapshot.sh. VLAN на свитче и остальное ещё не настроены. Имена интерфейсов обоих
-# устройств сверены с выгрузками 2026-12-15.
+# scripts/snapshot.sh. Сервер, точки Wi-Fi и остальное ещё не подключены. Имена интерфейсов
+# обоих устройств сверены с выгрузками 2026-12-15.
 
 updated: 2026-12-15
-state: целевой план; применены этапы 3–7 (стартовая конфигурация RB5009 и CRS310 в стенде,
+state: целевой план; применены этапы 3–8 (стартовая конфигурация RB5009 и CRS310 в стенде,
        SSH по ключам, scripts/snapshot.sh; на RB5009 — VLAN, шлюзы, DHCP, NTP, PoE по портам,
-       firewall, NAT и сервисы управления)
+       firewall, NAT и сервисы управления; на CRS310 — VLAN, trunk, адрес в MAIN, сервисы
+       управления; основной ПК — в MAIN)
 
 wan:
   type: dhcp
@@ -53,9 +55,9 @@ addressing:
 # префикса, чтобы остатки легко находились. Выбрано владельцем 2026-12-15; применено
 # 2026-12-15: на RB5009 — guides/03-rb5009-first-boot.md, на CRS310 —
 # guides/04-crs310-first-boot.md. На устройствах всё временное помечено комментарием
-# "setup: temporary, remove at stage 12"; без комментария — DNS свитча
-# (/ip dns set servers=192.168.77.1) и, с этапа 7, подсеть setup-сети в available-from
-# сервисов ssh, winbox и www-ssl на rb5009.
+# "setup: temporary, remove at stage 12"; без комментария — подсеть setup-сети в available-from
+# сервисов ssh, winbox и www-ssl на rb5009 (этап 7) и на crs310 (этап 8). С этапа 8 в сети
+# остались только setup-порты обоих устройств, соединённые напрямую; клиентов в ней нет.
 setup_net:
   temporary: true
   remove_at: этап 12
@@ -63,23 +65,32 @@ setup_net:
   gateway: 192.168.77.1      # rb5009, setup-порт
   dhcp_pool: 192.168.77.100-192.168.77.199
   dns: 192.168.77.1
-  interface_list: SETUP      # список интерфейсов на rb5009 и на crs310; на rb5009 ether7 с
-                             # этапа 7 состоит ещё и в списке MGMT (с тем же комментарием)
+  interface_list: SETUP      # список интерфейсов на rb5009 и на crs310; setup-порт состоит
+                             # ещё и в списке MGMT (с тем же комментарием): на rb5009 —
+                             # с этапа 7, на crs310 — с этапа 8. На crs310 списком SETUP
+                             # с этапа 8 ничто не пользуется
   ports:
     rb5009: ether7           # вне bridge; по дизайну порт уйдёт в MAIN (этап 12)
     crs310: ether8           # вне bridge; как предложено в П2; по дизайну порт уйдёт в MAIN
                              # (этап 12)
   addresses:                 # статикой на setup-портах
     rb5009: 192.168.77.1
-    crs310: 192.168.77.2     # шлюз и DNS свитча на время стенда — rb5009 (192.168.77.1)
-  # Кабели стенда на этапах 4–7, собраны 2026-12-15 (проверено по соседям и линкам из
-  # вывода устройств).
+    crs310: 192.168.77.2     # маршрута по умолчанию и DNS через setup-сеть у свитча с этапа 8
+                             # нет — только адрес на ether8
+  # Доступ из MAIN к setup-адресам, применено на этапе 8 (guides/08-crs310-vlan-trunk.md):
+  # адрес rb5009 отвечает и так (правило input для MAIN); для адреса crs310 на rb5009 заведены
+  # два временных правила с комментарием "setup: temporary, remove at stage 12" — forward
+  # MAIN -> SETUP и masquerade в сторону SETUP. Свитч видит такие входы с адреса 192.168.77.1.
+  from_main:
+    forward: in-interface-list=MAIN out-interface-list=SETUP, accept
+    nat: srcnat, out-interface-list=SETUP, masquerade
+  # Кабели setup-сети с этапа 8, переставлены 2026-12-15 (проверено по соседям и линкам из
+  # вывода устройств). На этапах 4–7 было: rb5009/ether7 -> crs310/ether1 и патч-корд
+  # crs310/ether8 -> crs310/ether7.
   cabling:
-    - rb5009/ether7 -> crs310/ether1   # setup-сеть приходит в bridge свитча
-    - crs310/ether8 -> crs310/ether7   # патч-корд: setup-порт свитча включён в его же bridge,
-                                       # иначе до адреса свитча не дотянуться с ПК. Вынуть до
-                                       # того, как ether8 попадёт в bridge, — иначе петля
-    - pc -> crs310/ether3              # ПК получает адрес из dhcp_pool (2026-12-15: .198)
+    - rb5009/ether7 -> crs310/ether8   # setup-порты соединены напрямую, линк 1 Гбит/с. Вынуть
+                                       # до того, как любой из них попадёт в bridge (этап 12), —
+                                       # иначе петля через trunk
 
 vlans:
   MAIN:
@@ -182,7 +193,7 @@ devices:
     role: роутер, PoE для точек Wi-Fi и SLZB-MR5U
     status: в стенде за старым роутером; стартовая конфигурация (этап 3), SSH по ключам
             (этап 5), VLAN, шлюзы, DHCP, NTP и PoE по портам (этап 6), firewall, NAT
-            и сервисы управления (этап 7)
+            и сервисы управления (этап 7), trunk к crs310 и закреплённые аренды (этап 8)
     psu: штатный, 48 В 2 А (96 Вт)   # на разъёме jack 49,2 В (снято 2026-12-15)
     poe_budget: 76 W         # psu1-poe-out-max-power: 96 Вт блок минус 20 Вт на плату; снято
                              # с устройства 2026-12-15. Потребители по расчёту ≈ 55 Вт
@@ -218,8 +229,12 @@ devices:
       mac_access_list: MGMT  # список интерфейсов для MAC-доступа и обнаружения соседей:
                              # vlan10-main и, ВРЕМЕННО до этапа 12, ether7
     interface_lists: [WAN, SETUP, MAIN, IOT, MGMT]   # SETUP — временный, до этапа 12
-    connected_to: провайдер через ether8 (см. wan); в стенде — ether8 в LAN old-router,
-                  ether7 — в crs310/ether1
+    connected_to: провайдер через ether8 (см. wan); в стенде — ether8 в LAN old-router;
+                  ether1 — trunk в crs310/ether1 (с этапа 8, линк 2,5 Гбит/с), ether7 —
+                  в crs310/ether8 (setup-сеть)
+    # Закреплённые аренды на сервере main, применено на этапе 8: pc (10.77.10.50) и crs310
+    # (10.77.10.2), комментарий аренды — имя устройства из этого файла. Аренда находит клиента
+    # по одному MAC, хотя оба шлют client-id (проверено 2026-12-15).
     # Режимы ether1–ether6 применены на этапе 6 и совпадают с выгрузкой 2026-12-15; PoE:
     # ether2–ether6 — auto-on, ether1, ether7, ether8 — off.
     ports:                   # vlan — VLAN без тега; tagged — VLAN с тегом
@@ -263,8 +278,8 @@ devices:
         mode: access
         vlan: MAIN
         poe_out: false
-        temporary: setup-порт вне bridge до этапа 12 (см. setup_net); в стенде в него
-                   включён crs310/ether1
+        temporary: setup-порт вне bridge до этапа 12 (см. setup_net); с этапа 8 в него
+                   включён crs310/ether8
       ether8:
         to: провайдер (WAN)  # до перехода на GPON-стик; затем порт уходит под MAIN
         mode: routed         # вне bridge
@@ -279,7 +294,8 @@ devices:
     model: MikroTik CRS310-8G+2S+IN
     role: свитч
     revision: r2             # снято с устройства 2026-12-15
-    status: в стенде за rb5009, стартовая конфигурация (этап 4), SSH по ключам (этап 5)
+    status: в стенде за rb5009; стартовая конфигурация (этап 4), SSH по ключам (этап 5),
+            VLAN, trunk, адрес в MAIN и сервисы управления (этап 8)
     arch: arm                # ARM 32bit — пакет routeros-<версия>-arm.npk, не arm64, как у
                              # rb5009 (снято 2026-12-15)
     storage: 32 MB           # флеш; свободно 18,6 МБ при 7.25.3 (снято 2026-12-15)
@@ -294,21 +310,40 @@ devices:
     mac: 38:32:7A:53:D4:46   # ether1 и bridge (admin-mac); дальше по порядку: ether2 …:47 —
                              # ether8 …:4D, sfp-sfpplus1 …:4E, sfp-sfpplus2 …:4F (снято
                              # 2026-12-15)
-    ip: 10.77.10.2
-    ip_now: 192.168.77.2     # ВРЕМЕННО, до этапа 8: адрес управления в setup-сети, на ether8
-    addressing: dhcp-reservation   # DHCP-клиент на VLAN-интерфейсе MAIN
+    ip: 10.77.10.2           # аренда на rb5009 закреплена за MAC bridge; получен 2026-12-15
+    addressing: dhcp-reservation   # DHCP-клиент на VLAN-интерфейсе MAIN (vlan10-main); шлюз,
+                             # DNS и сервер NTP — из аренды (10.77.10.1), статических нет
+    bridge: bridge           # применено на этапе 8, снято 2026-12-15: VLAN filtering включён,
+                             # сам bridge принимает только тегированные кадры, у всех девяти
+                             # портов hardware offload, IGMP snooping выключен, RSTP. В VLAN 10
+                             # CPU свитча состоит (интерфейс vlan10-main), в VLAN 20 — нет.
+                             # При включении VLAN filtering линки портов не падали
+    ntp_client: true         # включён на этапе 8 (decisions); сервер 10.77.10.1 приходит из
+                             # аренды, статус synchronized (снято 2026-12-15)
     dns_name: crs310.home.xionix.xyz
     web_name: switch.home.xionix.xyz
-    connected_to: rb5009/ether1   # целевое; в стенде до этапа 8 — rb5009/ether7
-    # Режимы портов ниже — целевые (этап 8). Сейчас ether1–ether7 и оба SFP+ — плоский bridge
-    # без VLAN с hardware offload, ether8 — вне bridge.
+    # Управление, применено на этапе 8 и снято с устройства 2026-12-15. Firewall на свитче
+    # нет: фильтрует роутер (decisions).
+    management:
+      services: {ssh: 22/tcp, winbox: 8291/tcp, webfig: 443/tcp}   # как на rb5009: www-ssl,
+                             # только HTTPS, TLS 1.2. Выключены: telnet, ftp, www (HTTP), api,
+                             # api-ssl, reverse-proxy, REST API, bandwidth server, MAC ping
+      available_from: [10.77.10.0/24, 192.168.77.0/24]   # MAIN и, ВРЕМЕННО до этапа 12,
+                             # setup-сеть; подсеть VPN добавит этап 15
+      certificate: webfig    # самоподписанный, RSA 2048, имя crs310.home.xionix.xyz и адрес
+                             # 10.77.10.2, действует до 2036-12-12; в выгрузку не попадает
+      mac_access_list: MGMT  # список интерфейсов для MAC-доступа и обнаружения соседей:
+                             # vlan10-main и, ВРЕМЕННО до этапа 12, ether8
+    interface_lists: [SETUP, MGMT]   # SETUP — временный, до этапа 12
+    connected_to: rb5009/ether1   # trunk, с этапа 8; линк 2,5 Гбит/с (снято 2026-12-15)
+    # Режимы портов применены на этапе 8 и совпадают с выгрузкой 2026-12-15; ether8 — вне
+    # bridge.
     ports:                   # все медные порты 2.5G, SFP+ — 10G
       ether1:
         to: rb5009/ether1
         mode: trunk
         vlan: —
         tagged: [MAIN, IOT]
-        temporary: до этапа 8 включён в rb5009/ether7 (см. setup_net.cabling)
       ether2:
         to: ninkear-m7
         mode: hybrid
@@ -325,12 +360,12 @@ devices:
         to: свободен
         mode: access
         vlan: MAIN
-        temporary: до этапа 8 в него включён патч-корд из crs310/ether8
       ether8:
         to: свободен
         mode: access
         vlan: MAIN
-        temporary: setup-порт вне bridge до этапа 12 (см. setup_net)
+        temporary: setup-порт вне bridge до этапа 12 (см. setup_net); с этапа 8 включён
+                   в rb5009/ether7
       sfp-sfpplus1: {to: свободен, mode: access, vlan: MAIN}   # «остальные порты — под MAIN»
       sfp-sfpplus2: {to: свободен, mode: access, vlan: MAIN}
 
@@ -411,15 +446,17 @@ devices:
                   выяснена; было ли так до переезда ПК в стенд — неизвестно (2026-12-15)
     wake_on_lan: нужен        # будить из отъезда (requirements, U18)
     mac: 10:ff:e0:2e:11:d9    # enp4s0; снято с ПК, 2026-12-15
-    ip: 10.77.10.50
-    ip_now: 192.168.77.198    # ВРЕМЕННО, до этапа 8: динамическая аренда setup-сети на
-                              # rb5009, может смениться; линк 2,5 Гбит/с (2026-12-15).
-                              # До этапа 4 — 192.168.0.101 в старой сети, линк 100 Мбит/с
+    ip: 10.77.10.50           # аренда на rb5009 закреплена на этапе 8; получен 2026-12-15.
+                              # В аренде пришли NTP (10.77.10.1) и домен home.xionix.xyz
+    link: 100 Мбит/с          # в crs310/ether3, снято 2026-12-15 со свитча и с ПК; порт и карта
+                              # умеют 2,5 Гбит/с, и до перестановок этапа 7 линк таким и был
+                              # (тогда же в rb5009/ether2 — тоже 100 Мбит/с). Вероятно, кабель.
+                              # Владелец разберётся с кабелями сам, к этапам не относится
     addressing: dhcp-reservation
     dns_name: pc.home.xionix.xyz
     vlan: MAIN
-    connected_to: crs310/ether3   # с этапа 4; интернет идёт через стенд: crs310 → rb5009 →
-                                  # old-router
+    connected_to: crs310/ether3   # с этапа 4, с этапа 8 — в MAIN; интернет идёт через стенд:
+                                  # crs310 → rb5009 → old-router
 
   macbook:
     model: MacBook Pro, Mac17,2   # владелец (system_profiler), 2026-12-15
@@ -485,9 +522,10 @@ readonly_access:
   user: claude               # пароль случайный, нигде не сохранён; вход — только по ключу
   key: ~/.ssh/homenet_claude # приватный ключ на pc, вне репозитория; ed25519, без пароля
   key_fingerprint: SHA256:7jTMfCKzhuMtgLM5IprQ3CuOGfkpRXERyHF09oPTOdw
-  address_source: setup      # откуда скрипты берут адрес устройства:
-                             #   setup — setup_net.addresses.<имя> (до этапа 8),
-                             #   main  — devices.<имя>.ip
+  address_source: main       # откуда скрипты берут адрес устройства:
+                             #   setup — setup_net.addresses.<имя> (до этапа 8; запасной
+                             #           вход: HOMENET_ADDRESS_SOURCE=setup scripts/ros.sh …),
+                             #   main  — devices.<имя>.ip (с этапа 8)
   host_keys: devices/<имя>/known_hosts   # публичные ключи хостов SSH (ed25519), сняты
                                          # ssh-keyscan 2026-12-15; меняются при сбросе устройства
   host_key_fingerprints:                 # /ip/ssh/print, host-key-fingerprint, 2026-12-15
@@ -500,14 +538,17 @@ readonly_access:
 # Вход владельца по SSH, применено 2026-12-15 (guides/05): пользователь admin на обоих
 # устройствах, ключ ~/.ssh/xio-pc на pc (ed25519); SSH-агента на pc нет. По паролю SSH admin
 # не пускает; запасной вход — admin по паролю через WinBox или WebFig. WinBox на pc не
-# установлен — он на макбуке. WebFig на rb5009 с этапа 7 — только HTTPS
-# (https://192.168.77.1/, самоподписанный сертификат); на crs310 до этапа 8 — HTTP.
+# установлен — он на макбуке. WebFig — только HTTPS с самоподписанным сертификатом:
+# https://10.77.10.1/ (rb5009, с этапа 7) и https://10.77.10.2/ (crs310, с этапа 8); по
+# setup-адресам — https://192.168.77.1/ и https://192.168.77.2/.
 owner_access:
   user: admin
   key: ~/.ssh/xio-pc         # тот же ключ, что для Proxmox в ~/.ssh/config на pc
   key_fingerprint: SHA256:JwzufXJgxRG1sv96LDOLtU2+reAP7wYnT8cSvap0xv0
-  ssh_config: блок "homenet" в ~/.ssh/config на pc — имена rb5009 и crs310 с адресами
-              setup-сети; поправить при смене адресов (этапы 8 и 12)
+  ssh_config: блок "homenet" в ~/.ssh/config на pc — имена rb5009 и crs310 с адресами MAIN
+              (с этапа 8); ключи хостов для этих адресов добавлены в ~/.ssh/known_hosts из
+              devices/<имя>/known_hosts. Запасной вход по setup-адресу —
+              ssh -o HostName=192.168.77.2 crs310
 
 services:
   dhcp:
@@ -520,7 +561,9 @@ services:
                              # этапе 6 (decisions). Клиент и сервер NTP включены, статус
                              # synchronized (снято 2026-12-15). С этапа 7 сервер открыт MAIN
                              # и IOT; NTP-запросы из IOT на любые адреса правило NAT
-                             # перенаправляет на роутер (у всего IOT, включая iot-internet)
+                             # перенаправляет на роутер (у всего IOT, включая iot-internet).
+                             # С этапа 8 время у роутера берёт и crs310; основной ПК получает
+                             # адрес NTP в аренде MAIN (проверено 2026-12-15)
   wireguard-server:
     host: rb5009             # доступ в домашнюю сеть извне
     listen_port: 32123/udp
@@ -591,7 +634,10 @@ services:
                    первая строка без даты)
     routeros_full: вручную при закрытии этапа, с паролем, вне git
     routeros_full_now: на rb5009 лежит before-stage-07.backup (снят 2026-12-15 перед этапом 7,
-                       с паролем; виден и пользователю claude). Бэкапа этапа 6 на роутере нет
+                       с паролем; виден и пользователю claude), бэкапа этапа 6 на роутере нет.
+                       На crs310 — flash/before-stage-08.backup (снят 2026-12-15 перед
+                       этапом 8, с паролем) — у свитча постоянное хранилище в каталоге flash/.
+                       Копии обоих файлов — на pc в secrets/ (вне git), с этапа 8
     proxmox_guests: vzdump на локальный SSD ninkear-m7   # решение владельца; внешнего диска нет
 
 # Появится позже (docs/requirements.md, раздел 5)
