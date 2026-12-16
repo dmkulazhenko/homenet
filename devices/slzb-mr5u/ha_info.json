@@ -1,0 +1,74 @@
+{
+    "Info": {
+        "wifi_mode": 0,
+        "ram_total": 288,
+        "psram_total": 1870,
+        "fs_total": 3456,
+        "zb_ram_size": 128,
+        "zb_flash_size": 1024,
+        "coord_mode": 0,
+        "device_ip": "10.77.20.11",
+        "fw_channel": "release",
+        "sel_fw_channel": "release",
+        "hostname": "SLZB-MR5U",
+        "MAC": "70:AF:09:BD:E2:7C",
+        "model": "SLZB-MR5U",
+        "u_device": true,
+        "mr_device": true,
+        "ult_device": false,
+        "sw_version": "v3.4.8",
+        "hw_version": 174,
+        "zb_hw": "EFR32MG24",
+        "zb_version": 20250718,
+        "zb_type": 0,
+        "zb_channel": 0,
+        "radios": [
+            {
+                "chip_index": 0,
+                "zb_hw": "EFR32MG24",
+                "zb_version": 20250718,
+                "zb_type": 0,
+                "zb_channel": 0,
+                "zb_ram_size": 128,
+                "zb_flash_size": 1024,
+                "radioModes": [
+                    true,
+                    true,
+                    true,
+                    false,
+                    true,
+                    false,
+                    false,
+                    false,
+                    true,
+                    true
+                ]
+            },
+            {
+                "chip_index": 1,
+                "zb_hw": "EFR32MG24",
+                "zb_version": 20250718,
+                "zb_type": 2,
+                "zb_channel": 0,
+                "zb_ram_size": 128,
+                "zb_flash_size": 1024,
+                "radioModes": [
+                    true,
+                    true,
+                    true,
+                    false,
+                    true,
+                    false,
+                    false,
+                    false,
+                    true,
+                    true
+                ]
+            }
+        ],
+        "ble": {
+            "ble_enabled": false,
+            "proxy_enabled": false
+        }
+    }
+}

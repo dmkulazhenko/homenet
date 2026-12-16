@@ -1,0 +1,75 @@
+#!/bin/sh
+# Пользователи брокера MQTT. В контейнере mqtt-broker лежит как /usr/local/bin/mqtt-user.
+#
+#   ssh -t pve 'pct exec 212 -- /usr/local/bin/mqtt-user add zigbee2mqtt'   # завести, сменить пароль
+#   ssh pve 'pct exec 212 -- /usr/local/bin/mqtt-user list'
+#   ssh pve 'pct exec 212 -- /usr/local/bin/mqtt-user del zigbee2mqtt'
+#
+# Пароль спрашивается с клавиатуры дважды, не отображается и хранится только хешем
+# в /etc/mosquitto/passwd. Брокер перечитывает файл сразу, без перезапуска. Права на темы —
+# отдельно: блок `user <имя>` в services/mqtt-broker/acl и apply-config; без блока
+# пользователь войдёт, но не увидит ни одной темы. Порядок — runbooks/mqtt-broker.md.
+#
+# Файл правится в копии и подменяется целиком: брокер читает его группой mosquitto (640),
+# а mosquitto_passwd 2.1 на такой файл ругается и обещает перестать с ним работать.
+
+set -eu
+
+PASSWD=/etc/mosquitto/passwd
+ACL=/etc/mosquitto/acl
+
+die() { echo "ОШИБКА: $*" >&2; exit 1; }
+usage() { echo "mqtt-user add <имя> | del <имя> | list" >&2; exit 2; }
+
+check_name() {
+	case ${1:-} in
+	'' | *[!a-z0-9-]* | -*) die "имя — строчные латинские буквы, цифры и дефис" ;;
+	esac
+}
+
+begin() {
+	umask 077
+	tmp=$(mktemp -d)
+	trap 'rm -rf "$tmp"' EXIT
+	if [ -e "$PASSWD" ]; then cat "$PASSWD" >"$tmp/passwd"; else : >"$tmp/passwd"; fi
+}
+
+commit() {
+	chown root:mosquitto "$tmp/passwd"
+	chmod 640 "$tmp/passwd"
+	mv "$tmp/passwd" "$PASSWD.new"
+	mv "$PASSWD.new" "$PASSWD"
+	mosquitto_signal -a config-reload >/dev/null 2>&1 ||
+		echo "ВНИМАНИЕ: брокер не запущен — файл записан, перечитает при старте" >&2
+}
+
+case ${1:-} in
+add)
+	check_name "${2:-}"
+	begin
+	if [ -t 0 ]; then
+		mosquitto_passwd "$tmp/passwd" "$2" || die "пароль не задан, файл не тронут"
+	else
+		IFS= read -r pw || true
+		[ -n "$pw" ] || die "пустой пароль, файл не тронут"
+		mosquitto_passwd -b "$tmp/passwd" "$2" "$pw" >/dev/null
+	fi
+	grep -q "^$2:" "$tmp/passwd" || die "пароль не задан, файл не тронут"
+	commit
+	echo "ГОТОВО: пользователь $2 записан, брокер перечитал файл"
+	grep -q "^user $2\$" "$ACL" 2>/dev/null ||
+		echo "ВНИМАНИЕ: в $ACL нет блока «user $2» — доступа к темам у него нет"
+	;;
+del)
+	check_name "${2:-}"
+	begin
+	grep -q "^$2:" "$tmp/passwd" || die "пользователя $2 нет"
+	mosquitto_passwd -D "$tmp/passwd" "$2" >/dev/null
+	commit
+	echo "ГОТОВО: пользователь $2 удалён"
+	;;
+list)
+	[ -e "$PASSWD" ] && cut -d: -f1 "$PASSWD"
+	;;
+*) usage ;;
+esac

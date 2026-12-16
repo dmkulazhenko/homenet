@@ -1,0 +1,16 @@
+# Права пользователей брокера на темы; в контейнере mqtt-broker лежит как /etc/mosquitto/acl.
+# Правится здесь, применяется скриптом apply-config (runbooks/mqtt-broker.md).
+#
+# Чего здесь нет — то запрещено: пользователь без своего блока войдёт, но не прочитает и не
+# опубликует ничего. Каждому клиенту — свой пользователь и только его темы: пароль
+# IoT-устройства знает само устройство (а у облачных — и их облако), и он не должен давать
+# управление чужими темами.
+
+# Home Assistant (интеграция MQTT): всё.
+user homeassistant
+topic readwrite #
+
+# Zigbee2MQTT: свои темы и темы обнаружения Home Assistant.
+user zigbee2mqtt
+topic readwrite zigbee2mqtt/#
+topic readwrite homeassistant/#

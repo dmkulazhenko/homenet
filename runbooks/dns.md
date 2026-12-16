@@ -27,7 +27,7 @@
 dns:
   records:
     router.home.xionix.xyz: {a: devices.rb5009.ip, where: [cloudflare]}
-    iot-mqtt.home.xionix.xyz: {a: services.home-assistant.mqtt.ip, where: [cloudflare, router]}
+    iot-mqtt.home.xionix.xyz: {a: services.mqtt-broker.ip, where: [cloudflare, router]}
 ```
 
 - `a` — путь к адресу в `inventory.yaml` (или сам адрес IPv4, если взять его неоткуда). Адрес

@@ -131,7 +131,7 @@ vlans:
     ranges:                  # диапазоны — соглашение для читаемости; доступ решает список
       "1": роутер
       "2-9": резерв
-      "10-29": хабы (Home Assistant, SLZB)
+      "10-29": хабы (Home Assistant, SLZB, брокер MQTT)
       "30-99": закреплённые устройства без интернета
       "100-199": закреплённые устройства с интернетом
       "200-249": динамический пул — новые устройства, без интернета
@@ -209,8 +209,9 @@ dns:
   records:
     # веб-интерфейсы через reverse-proxy: любое имя зоны, у которого нет своей записи
     "*.home.xionix.xyz":         {a: services.reverse-proxy.ip, where: [cloudflare]}
-    # брокер MQTT для IoT-устройств
-    iot-mqtt.home.xionix.xyz:    {a: services.home-assistant.mqtt.ip, where: [cloudflare, router]}
+    # брокер MQTT для IoT-устройств — контейнер mqtt-broker в IOT (с этапа 18; до него имя
+    # вело на адрес Home Assistant в IOT)
+    iot-mqtt.home.xionix.xyz:    {a: services.mqtt-broker.ip, where: [cloudflare, router]}
     router.home.xionix.xyz:      {a: devices.rb5009.ip, where: [cloudflare, router]}
     switch-main.home.xionix.xyz: {a: devices.crs310.ip, where: [cloudflare, router]}
     server.home.xionix.xyz:      {a: devices.ninkear-m7.ip, where: [cloudflare, router]}
@@ -491,15 +492,52 @@ devices:
   slzb-mr5u:
     model: SMLIGHT SLZB-MR5U
     role: Zigbee-координатор (радио 1) и Thread border router (радио 2)
-    status: есть
-    firmware: TODO           # border router на устройстве: в 3.4.7 помечен beta, в 3.5.0 — нет
-    mac: TODO
+    status: в сети с 2026-12-16 15:36 (этап 18, guides/18-slzb-zigbee.md) — запитан от
+            rb5009/ether6, аренда закреплена и bound, прошивка обновлена владельцем. К радио 1
+            подключён Zigbee2MQTT (services.zigbee) — со слов владельца; Zigbee-устройств
+            в сети ещё нет. Радио 2 не настраивалось (этап 19)
+    hardware: два радио EFR32MG24, процессор ESP32-S3, Ethernet W5500 10/100 (линк 100 Мбит/с —
+              норма), PoE 802.3af, USB-C; кнопка на корпусе коротким нажатием переводит
+              в режим USB — устройство пропадает из сети (smlight.tech, 2026-12-16)
+    hw_revision: 174         # hw_version из /ha_info, 2026-12-16
+    firmware: SLZB-OS 3.4.8, канал release; прошивка обоих радио — 20250718; радио 1 — Zigbee
+              Coordinator (zb_type 0), радио 2 — zb_type 2 (режим Thread, заводской; этап 19).
+              Снято 2026-12-16 16:10 — devices/slzb-mr5u/ha_info.json. Версии «было» не записаны.
+              Border router на устройстве в 3.4.x помечен beta, в 3.5.0 — нет
+    firmware_stable: SLZB-OS 3.4.8 (файл на updates.smlight.tech от 2026-12-15, канал Release
+                     его уже предлагает); 3.5.0 — бета (v3.5.0.dev1) с новым веб-интерфейсом.
+                     Снято с pc 2026-12-16
+    update_servers: updates.smlight.tech и smlight.tech с домашнего адреса отвечают напрямую
+                    (проверено с pc 2026-12-16) — региональной блокировки, как у UniFi, нет
+    web: http://10.77.20.11/   # только HTTP, порт 80; с шага 5 гайда — под паролем (логин
+                             # admin, пароль у владельца), без него и страница, и /ha_info
+                             # отвечают 401 (с pc, 2026-12-16 18:54)
+    security: заданы владельцем 2026-12-16 на странице Security (шаг 5 гайда) — пароль
+              веб-интерфейса, пароль запасной точки доступа Wi-Fi (с его слов) и список адресов
+              для порта радио, в нём 10.77.20.10. Пароль веб-интерфейса действует (401). Список
+              на шаге 5 был пропущен — при закрытии этапа в 18:54 порты 6638 и 7638 держали
+              соединение с pc открытым; владелец включил его около 19:17, и в 19:18 оба порта
+              принимают соединение с pc (10.77.10.50) и сами закрывают его через 0,3 секунды.
+              Список действует на оба радио
+    radio_ports: {radio1: 6638/tcp, radio2: 7638/tcp}   # по умолчанию (документация SLZB-OS);
+                             # для EFR32 в ZHA тип радио EZSP, в Zigbee2MQTT адаптер ember,
+                             # скорость 115200
+    hostname: SLZB-MR5U      # имя в аренде DHCP и в /ha_info
+    mac: 72:AF:09:BD:E2:7C   # Ethernet — из аренды и таблицы bridge на rb5009, 2026-12-16.
+                             # В /ha_info устройство называет другой адрес — 70:AF:09:BD:E2:7C
+                             # (базовый MAC ESP32); аренда закреплена за первым
     ip: 10.77.20.11
-    addressing: dhcp-reservation
+    addressing: dhcp-reservation   # аренда на rb5009: server=iot, comment=slzb-mr5u,
+                             # address-lists=iot-internet; bound, адрес в iot-internet
+                             # с 2026-12-16 15:36
     dns_name: iot-hub.home.xionix.xyz
     vlan: IOT
     internet: true           # обновление прошивок (requirements, U21)
-    power: PoE от rb5009     # 802.3af (requirements, U23); потребление в ваттах не опубликовано
+    power: PoE от rb5009     # 802.3af (requirements, U23)
+    link: 100 Мбит/с         # rb5009/ether6, 2026-12-16 — предел устройства
+    poe: 1,1–1,3 Вт          # 48,4 В, 24 мА без клиента радио (rb5009, 2026-12-16 16:36)
+                             # и 27 мА с подключённым Zigbee2MQTT (18:55); всего роутер
+                             # отдаёт 7–9 Вт из 76 (ap1 и SLZB)
     connected_to: rb5009/ether6
 
   ninkear-m7:
@@ -790,8 +828,8 @@ services:
                              # системе — homeassistant (по умолчанию; оно же в аренде)
     resources: 2 ядра (cpu host), 4 ГБ RAM, диск 32 ГБ на local-lvm (размер образа); q35, UEFI
                без Secure Boot, гостевой агент; firewall Proxmox на net0 и net1 выключен
-    onboot: true             # вместе с сервером ещё не проверялось: сервер после создания VM
-                             # не перезагружался
+    onboot: true             # проверено 2026-12-16: после перезагрузки сервера в 18:43
+                             # pve-guests запустила VM 121 первой, имя ha ответило 200 само
     usb: 0bda:b85b           # Bluetooth-адаптер сервера (Realtek) проброшен в VM — владелец,
                              # 2026-12-16, шаг 7 гайда; в дизайне его не было (decisions)
     version: Home Assistant OS 18.4, Supervisor 2026.12.2, Core 2026.12.2 (вывод set-network
@@ -843,14 +881,61 @@ services:
                              # него запросы от прокси получают 400. Задано владельцем
                              # 2026-12-16: через прокси — 200, а прямой запрос с pc
                              # с заголовком X-Forwarded-For — 400 (pc прокси не считается)
-    mqtt:
-      broker: приложение Mosquitto в Home Assistant
-      dns_name: iot-mqtt.home.xionix.xyz
-      ip: 10.77.20.10
-      port: 1883/tcp         # с логином и паролем
+    mqtt_client: интеграция MQTT подключается к services.mqtt-broker пользователем
+                 homeassistant по адресу, не по имени. Брокера в самом Home Assistant нет
+                 (решение 2026-12-16, decisions). Настроено владельцем 2026-12-16 (шаг 4
+                 гайда этапа 18, с его слов)
+    apps: Zigbee2MQTT (репозиторий github.com/zigbee2mqtt/hassio-zigbee2mqtt, не Edge) —
+          установлено владельцем 2026-12-16, запуск при загрузке и сторож включены (с его
+          слов); настройки — services.zigbee
+  # Брокер MQTT — отдельный контейнер в IOT (решение 2026-12-16, decisions; до него в дизайне
+  # был Mosquitto внутри Home Assistant). Создан 2026-12-16, шаг 3 guides/18-slzb-zigbee.md.
+  mqtt-broker:
+    host: ninkear-m7
+    guest: LXC (Alpine, Mosquitto из пакета)
+    status: работает с 2026-12-16 (этап 18). Конфиг контейнера в выгрузке совпал с командой
+            гайда; аренда bound, host-name mqtt-broker; с pc порт 1883 открыт, анонимный вход
+            отклонён с кодом 5 (probe, 18:54). Какие версии Alpine и Mosquitto встали, видел
+            владелец, вывод не записан
+    onboot: true             # проверено 2026-12-16: после перезагрузки сервера в 18:43
+                             # pve-guests запустила контейнер, probe с pc прошёл
+    vmid: 212                # 200 + последний октет адреса IOT: у гостей, живущих только в IOT
+    name: mqtt-broker        # имя контейнера и хоста; оно же — комментарий аренды на rb5009
+    mac: BC:24:11:77:20:12   # задаётся вручную (префикс Proxmox), eth0 на vmbr0 с тегом
+                             # vlans.IOT.id
+    resources: 1 ядро, 128 МБ RAM, swap 128 МБ, диск 2 ГБ на local-lvm; непривилегированный
+    os: Alpine 3.24 из шаблона alpine-3.24-default_20261105_amd64 (лежит в local)
+    software: Mosquitto 2.1.2 — пакеты mosquitto, mosquitto-openrc, mosquitto-clients Alpine
+              3.24 (проверено в пробном контейнере на pc 2026-12-16); служба OpenRC mosquitto
+    config: services/mqtt-broker/   # mosquitto.conf, acl (права на темы), install.sh,
+                             # mqtt-user, apply-config, probe; порядок — runbooks/mqtt-broker.md
+    ip: 10.77.20.12
+    addressing: dhcp-reservation   # аренда на rb5009: server=iot, comment=mqtt-broker, без
+                             # address-lists
+    vlan: IOT
+    internet: false          # в iot-internet не состоит (проверено 2026-12-16 18:55 — временная
+                             # запись установки убрана); на установку и обновление пакетов —
+                             # временная запись со сроком жизни (runbooks/mqtt-broker.md)
+    dns_name: iot-mqtt.home.xionix.xyz
+    port: 1883/tcp           # без TLS, внутри IOT; из MAIN и VPN доступен через роутер
+    auth: анонимный вход запрещён; пользователи — /etc/mosquitto/passwd в контейнере (хеши,
+          ведёт mqtt-user), пароли — у владельца, вне git. Права на темы — файл acl, чего
+          нет в нём, то запрещено
+    users: [homeassistant, zigbee2mqtt]   # кто заведён; права каждого — services/mqtt-broker/acl
+    ssh: нет; вход с хоста — pct enter. Claude проверяет снаружи — services/mqtt-broker/probe
   zigbee:
     host: slzb-mr5u          # радио 1
     endpoint: 10.77.20.11:6638/tcp
+    software: Zigbee2MQTT — приложение в Home Assistant (решение владельца 2026-12-16,
+              decisions), адаптер ember, скорость 115200; с Home Assistant связан через
+              services.mqtt-broker (пользователь zigbee2mqtt). Установлено и запущено
+              владельцем 2026-12-16 (шаг 4 гайда этапа 18, с его слов); MQTT и адаптер заданы
+              в настройках приложения, сторож watchdog default
+    channel: 20              # задан на странице первой настройки по гайду (со слов владельца);
+                             # между каналами Wi-Fi 6 и 11. Канал Thread (этап 19) — другой
+    devices: нет             # на 2026-12-16 ни одно Zigbee-устройство не привязано — у владельца
+                             # не было устройства под рукой; проверка на живом устройстве
+                             # отложена (docs/plan.md, этап 18)
   thread-border-router:
     host: slzb-mr5u          # радио 2, border router на самом устройстве
     rest: 10.77.20.11:8080/tcp   # без пароля; в белом списке — адрес Home Assistant в IOT

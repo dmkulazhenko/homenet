@@ -212,7 +212,7 @@ Home Assistant — VM с двумя интерфейсами (U2), подроб�
 
 | Интерфейс | Роль |
 |---|---|
-| IOT — основной | маршрут по умолчанию; Matter, Thread, mDNS, прямой доступ к IoT-устройствам и SLZB; брокер MQTT для устройств |
+| IOT — основной | маршрут по умолчанию; Matter, Thread, mDNS, прямой доступ к IoT-устройствам, SLZB и брокеру MQTT |
 | MAIN — без шлюза | приём запросов от reverse proxy, Wake-on-LAN, обнаружение устройств MAIN |
 
 Почему основной — IOT: Matter Server работает только на интерфейсе с маршрутом по умолчанию,
@@ -238,7 +238,10 @@ Home Assistant — VM с двумя интерфейсами (U2), подроб�
 
 Доступ Home Assistant к устройствам:
 
-- **Zigbee** — радио 1 в SLZB-MR5U, подключение по TCP (`services.zigbee`).
+- **Zigbee** — радио 1 в SLZB-MR5U, подключение по TCP (`services.zigbee`). Сеть Zigbee ведёт
+  Zigbee2MQTT — приложение в Home Assistant; с самим Home Assistant оно связано через брокер
+  MQTT. На SLZB порт радио открыт только адресу Home Assistant в IOT, веб-интерфейс — под
+  паролем.
 - **Thread** — border router работает в самом SLZB-MR5U на радио 2; Home Assistant управляет им
   по REST (`services.thread-border-router`). В белом списке REST — адрес Home Assistant в IOT.
   NAT64 на SLZB выключен, иначе Thread-устройства выходили бы в интернет от имени шлюза.
@@ -246,9 +249,13 @@ Home Assistant — VM с двумя интерфейсами (U2), подроб�
   по TCP и `backbone_interface` = интерфейс IOT.
 - **Matter** — приложение Matter Server в Home Assistant; устройства Wi-Fi и border router — в
   одном L2 с ним.
-- **MQTT** — брокер Mosquitto в Home Assistant. IoT-устройства обращаются к нему по имени
-  `iot-mqtt.home.xionix.xyz`, которое указывает на адрес Home Assistant в IOT; логин и пароль
-  обязательны.
+- **MQTT** — брокер Mosquitto в отдельном контейнере в IOT (`services.mqtt-broker`), не
+  в Home Assistant. IoT-устройства обращаются к нему по имени `iot-mqtt.home.xionix.xyz`;
+  Home Assistant и Zigbee2MQTT — по адресу: они живут на том же сервере, и связь между ними
+  не должна зависеть от DNS и роутера. Логин и пароль обязательны. У каждого клиента свой
+  пользователь и права только на свои темы (`services/mqtt-broker/acl`): пароль
+  IoT-устройства не даёт управлять Zigbee. Интернета у контейнера нет; из MAIN и VPN брокер
+  доступен через роутер.
 - **mDNS** — Home Assistant видит устройства IOT напрямую. Повторителя mDNS между VLAN нет
   (U26; документация Matter Server его запрещает).
 
@@ -316,10 +323,12 @@ wireproxy в отдельном контейнере на Proxmox (`services.wir
 | Home Assistant OS | VM | IOT (с тегом) и MAIN |
 | UniFi OS Server | VM, Debian 13 | MAIN |
 | reverse proxy (Caddy) | LXC | MAIN |
+| брокер MQTT (Mosquitto) | LXC | IOT (с тегом) |
 | wireproxy | LXC | MAIN |
 
 - Bridge Proxmox — VLAN-aware: хост и гости MAIN работают без тега, интерфейс Home Assistant
-  в IOT — с тегом. Адрес хоста — DHCP на самом bridge; проверено на этапе 9 (Proxmox VE 9.3.1).
+  в IOT и контейнер брокера MQTT — с тегом. Адрес хоста — DHCP на самом bridge; проверено на
+  этапе 9 (Proxmox VE 9.3.1).
 - У виртуальных интерфейсов гостей фиксированные MAC — на них закреплены аренды DHCP.
 - Firewall Proxmox на интерфейсах Home Assistant не включается: он мешает Matter.
 - В VM Home Assistant проброшен USB-адаптер Bluetooth сервера (решение владельца на этапе 17).
@@ -479,7 +488,6 @@ wireproxy в отдельном контейнере на Proxmox (`services.wir
 
 ## Не проверено — проверить при внедрении
 
-- Потребление SLZB-MR5U в ваттах.
 - Объявляет ли border router в SLZB собственный IPv6-префикс в сети без IPv6-роутера.
 - Нужен ли телефону интернет при привязке Matter-устройств.
 - Работает ли Qingping Air Monitor 2 с локальным MQTT без доступа в интернет.

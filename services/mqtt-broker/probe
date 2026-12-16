@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Проверка брокера MQTT снаружи, без пароля: отвечает ли порт и отклоняет ли брокер
+анонимный вход. Ничего не меняет и секретов не читает — запускает и владелец, и Claude.
+
+    services/mqtt-broker/probe              # адрес — services.mqtt-broker.ip из inventory.yaml
+    services/mqtt-broker/probe 10.77.20.12  # или явно
+
+Код возврата: 0 — порт открыт и анонимный вход отклонён; 1 — что-то не так.
+Нужен yq (пакет go-yq), если адрес не задан. Порядок работы — runbooks/mqtt-broker.md.
+"""
+import pathlib
+import socket
+import subprocess
+import sys
+
+PORT = 1883
+CONNACK = {0: "принят", 1: "неподдерживаемая версия", 2: "идентификатор отклонён",
+           3: "сервер недоступен", 4: "неверные логин или пароль", 5: "не авторизован"}
+
+
+def address():
+    if len(sys.argv) > 1:
+        return sys.argv[1]
+    inv = pathlib.Path(__file__).resolve().parents[2] / "inventory.yaml"
+    out = subprocess.run(["yq", "-r", '.services."mqtt-broker".ip', str(inv)],
+                         capture_output=True, text=True, check=True).stdout.strip()
+    if not out or out == "null":
+        sys.exit("probe: в inventory.yaml нет services.mqtt-broker.ip")
+    return out
+
+
+def main():
+    global PORT
+    host = address()
+    if ":" in host:
+        host, port = host.rsplit(":", 1)
+        PORT = int(port)
+    client_id = b"homenet-probe"
+    # CONNECT, MQTT 3.1.1, clean session, без логина и пароля, keepalive 10 с
+    var = b"\x00\x04MQTT\x04\x02\x00\x0a" + len(client_id).to_bytes(2, "big") + client_id
+    packet = b"\x10" + bytes([len(var)]) + var
+    try:
+        with socket.create_connection((host, PORT), timeout=5) as s:
+            s.sendall(packet)
+            answer = s.recv(4)
+    except OSError as e:
+        print(f"{host}:{PORT}: не отвечает ({e})")
+        return 1
+    if len(answer) < 4 or answer[0] != 0x20:
+        print(f"{host}:{PORT}: открыт, но ответ не похож на MQTT: {answer!r}")
+        return 1
+    code = answer[3]
+    if code == 0:
+        print(f"{host}:{PORT}: открыт, анонимный вход ПРИНЯТ — так быть не должно")
+        return 1
+    print(f"{host}:{PORT}: открыт, анонимный вход отклонён (код {code}: {CONNACK.get(code, '?')})")
+    return 0
+
+
+sys.exit(main())

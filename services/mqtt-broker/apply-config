@@ -1,0 +1,66 @@
+#!/bin/sh
+# Ставит новые mosquitto.conf и acl: проверяет их вместе, и только годные кладёт на место.
+# Негодные не применяются — работают прежние. В контейнере mqtt-broker лежит как
+# /usr/local/bin/apply-config.
+#
+#   apply-config /root/mqtt-broker.new      # каталог с mosquitto.conf и acl
+#
+# Изменился только acl — брокер перечитывает его без разрыва соединений. Изменился
+# mosquitto.conf — брокер перезапускается, клиенты переподключаются сами.
+#
+# Проверка идёт на копии с подменёнными путями: `mosquitto --test-config` при выходе
+# записывает пустую базу в persistence_location — на боевом пути он затёр бы retained-сообщения
+# работающего брокера (проверено на 2.1.2).
+
+set -eu
+
+new=${1:-}
+[ -n "$new" ] && [ -s "$new/mosquitto.conf" ] && [ -s "$new/acl" ] || {
+	echo "apply-config <каталог с mosquitto.conf и acl>" >&2
+	exit 2
+}
+
+# Файл прав `--test-config` не читает, а брокер на битом файле при перечитывании
+# завершается (проверено на 2.1.2) — поэтому строки проверяются здесь.
+if ! awk '
+	/^[ \t]*(#|$)/ { next }
+	$1 == "user" && NF == 2 { next }
+	($1 == "topic" || $1 == "pattern") && NF == 2 { next }
+	($1 == "topic" || $1 == "pattern") && NF == 3 &&
+		($2 == "read" || $2 == "write" || $2 == "readwrite" || $2 == "deny") { next }
+	{ printf "acl, строка %d: %s\n", NR, $0; bad = 1 }
+	END { exit bad }' "$new/acl" >&2; then
+	echo "ОШИБКА: в acl допустимы только строки «user <имя>» и «topic|pattern [read|write|readwrite|deny] <тема>»; работает прежний" >&2
+	exit 1
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp "$new/acl" "$tmp/acl"
+sed -e "s|^acl_file .*|acl_file $tmp/acl|" \
+	-e "s|^persistence_location .*|persistence_location $tmp/|" \
+	-e "s|^log_dest .*|log_dest stderr|" \
+	"$new/mosquitto.conf" >"$tmp/mosquitto.conf"
+if ! out=$(mosquitto --test-config -c "$tmp/mosquitto.conf" 2>&1); then
+	printf '%s\n' "$out" | grep -v -e 'terminating$' -e 'Saving in-memory' >&2
+	echo "ОШИБКА: конфиг не прошёл проверку, работает прежний" >&2
+	exit 1
+fi
+
+conf_changed=1
+cmp -s "$new/mosquitto.conf" /etc/mosquitto/mosquitto.conf && conf_changed=0
+install -o root -g mosquitto -m 0640 "$new/acl" /etc/mosquitto/acl
+install -o root -g mosquitto -m 0640 "$new/mosquitto.conf" /etc/mosquitto/mosquitto.conf
+
+if [ "$conf_changed" = 1 ] || ! rc-service mosquitto status >/dev/null 2>&1; then
+	rc-service mosquitto restart >/dev/null 2>&1
+	sleep 2
+	rc-service mosquitto status >/dev/null 2>&1 || {
+		echo "ОШИБКА: брокер не запустился — /var/log/mosquitto/mosquitto.log" >&2
+		exit 1
+	}
+	echo "ГОТОВО: конфиг и права применены, брокер перезапущен"
+else
+	mosquitto_signal -a config-reload >/dev/null
+	echo "ГОТОВО: права применены, брокер их перечитал"
+fi

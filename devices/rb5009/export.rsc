@@ -21,8 +21,6 @@ add address=10.77.20.0/24 comment=IOT dns-server=10.77.20.1 domain=\
 /ip dns static
 add address=10.77.10.24 comment="ha: reverse-proxy" name=ha.home.xionix.xyz \
     ttl=5m type=A
-add address=10.77.20.10 comment="iot-mqtt: home-assistant in IOT" name=\
-    iot-mqtt.home.xionix.xyz ttl=5m type=A
 add address=10.77.10.1 comment="inventory.yaml dns.records" name=\
     router.home.xionix.xyz ttl=5m type=A
 add address=10.77.10.2 comment="inventory.yaml dns.records" name=\
@@ -43,6 +41,8 @@ add address=10.77.10.24 comment="inventory.yaml dns.records" name=\
     router-ui.home.xionix.xyz ttl=5m type=A
 add address=10.77.10.24 comment="inventory.yaml dns.records" name=\
     switch-main-ui.home.xionix.xyz ttl=5m type=A
+add address=10.77.20.12 comment="inventory.yaml dns.records" name=\
+    iot-mqtt.home.xionix.xyz ttl=5m type=A
 /ip pool
 add name=main ranges=10.77.10.100-10.77.10.199
 add name=iot ranges=10.77.20.200-10.77.20.249
@@ -113,6 +113,10 @@ add address=10.77.10.24 comment=reverse-proxy mac-address=BC:24:11:77:10:24 \
     server=main
 add address=10.77.20.10 address-lists=iot-internet comment=home-assistant \
     mac-address=BC:24:11:77:20:10 server=iot
+add address=10.77.20.11 address-lists=iot-internet comment=slzb-mr5u \
+    mac-address=72:AF:09:BD:E2:7C server=iot
+add address=10.77.20.12 comment=mqtt-broker mac-address=BC:24:11:77:20:12 \
+    server=iot
 /ip dns
 set allow-remote-requests=yes servers=1.1.1.1,9.9.9.9
 /ip firewall filter
