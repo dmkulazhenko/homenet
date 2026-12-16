@@ -27,15 +27,19 @@
 # С этапа 15 на rb5009 работает сервер WireGuard (клиентов ведёт scripts/vpn.py), с этапа 16
 # на сервере — контейнер reverse proxy (Caddy) с сертификатом на внутреннюю зону, с этапа 17 —
 # VM Home Assistant (IOT и MAIN), открывается по имени ha; тестовой VM 100 больше нет.
+# С этапа 18 в IOT — SLZB-MR5U (Zigbee, Zigbee2MQTT) и контейнер брокера MQTT; с этапа 19
+# радио 2 в SLZB — Thread border router, он объявляет в IOT префикс IPv6 (services.
+# thread-border-router), в Home Assistant — Matter Server.
 
 updated: 2026-12-16
-state: целевой план; применены этапы 3–16 (стартовая конфигурация RB5009 и CRS310,
+state: целевой план; применены этапы 3–19 (стартовая конфигурация RB5009 и CRS310,
        SSH по ключам, scripts/snapshot.sh; на RB5009 — VLAN, шлюзы, DHCP, NTP, PoE по портам,
        firewall, NAT и сервисы управления; на CRS310 — VLAN, trunk, адрес в MAIN, сервисы
        управления; основной ПК — в MAIN; сервер Proxmox — в MAIN, bridge VLAN-aware; VM
        контроллера UniFi; первая точка Wi-Fi, сети GS и GS-IoT; setup-сеть разобрана;
        кабель провайдера — в RB5009, старый роутер выведен; внутренние имена; WireGuard;
-       reverse proxy с wildcard-сертификатом)
+       reverse proxy с wildcard-сертификатом; Home Assistant; SLZB-MR5U с Zigbee2MQTT
+       и брокером MQTT; Thread border router и Matter Server)
 
 wan:
   type: dhcp
@@ -495,15 +499,17 @@ devices:
     status: в сети с 2026-12-16 15:36 (этап 18, guides/18-slzb-zigbee.md) — запитан от
             rb5009/ether6, аренда закреплена и bound, прошивка обновлена владельцем. К радио 1
             подключён Zigbee2MQTT (services.zigbee) — со слов владельца; Zigbee-устройств
-            в сети ещё нет. Радио 2 не настраивалось (этап 19)
+            в сети ещё нет. Радио 2 с 2026-12-16 (этап 19, guides/19-thread-matter.md) —
+            Thread border router на самом устройстве (services.thread-border-router)
     hardware: два радио EFR32MG24, процессор ESP32-S3, Ethernet W5500 10/100 (линк 100 Мбит/с —
               норма), PoE 802.3af, USB-C; кнопка на корпусе коротким нажатием переводит
               в режим USB — устройство пропадает из сети (smlight.tech, 2026-12-16)
     hw_revision: 174         # hw_version из /ha_info, 2026-12-16
     firmware: SLZB-OS 3.4.8, канал release; прошивка обоих радио — 20250718; радио 1 — Zigbee
-              Coordinator (zb_type 0), радио 2 — zb_type 2 (режим Thread, заводской; этап 19).
-              Снято 2026-12-16 16:10 — devices/slzb-mr5u/ha_info.json. Версии «было» не записаны.
-              Border router на устройстве в 3.4.x помечен beta, в 3.5.0 — нет
+              Coordinator (zb_type 0), радио 2 — до этапа 19 zb_type 2 (заводской режим
+              Thread), с этапа 19 zb_type 8 (border router на устройстве), прошивка радио та же.
+              Снято владельцем 2026-12-16 около 20:44 — devices/slzb-mr5u/ha_info.json. Версии
+              «было» не записаны. Border router на устройстве в 3.4.x помечен beta, в 3.5.0 — нет
     firmware_stable: SLZB-OS 3.4.8 (файл на updates.smlight.tech от 2026-12-15, канал Release
                      его уже предлагает); 3.5.0 — бета (v3.5.0.dev1) с новым веб-интерфейсом.
                      Снято с pc 2026-12-16
@@ -518,10 +524,15 @@ devices:
               на шаге 5 был пропущен — при закрытии этапа в 18:54 порты 6638 и 7638 держали
               соединение с pc открытым; владелец включил его около 19:17, и в 19:18 оба порта
               принимают соединение с pc (10.77.10.50) и сами закрывают его через 0,3 секунды.
-              Список действует на оба радио
+              Список действует на оба радио. С этапа 19 включён второй список — для REST
+              border router (порт 8080), в нём тоже только 10.77.20.10, с pc REST отвечает 403
+              (2026-12-16 20:44 и 21:19). Сохранение страницы Security на этапе 19 прежнюю
+              защиту не сбросило — веб без пароля отвечает 401, порт 6638 с pc закрывается за 0,1 с
     radio_ports: {radio1: 6638/tcp, radio2: 7638/tcp}   # по умолчанию (документация SLZB-OS);
                              # для EFR32 в ZHA тип радио EZSP, в Zigbee2MQTT адаптер ember,
-                             # скорость 115200
+                             # скорость 115200. Порт 7638 с этапа 19 закрыт (connection
+                             # refused с pc, 2026-12-16 21:19): радио 2 занято border router
+                             # на самом устройстве и по TCP не отдаётся
     hostname: SLZB-MR5U      # имя в аренде DHCP и в /ha_info
     mac: 72:AF:09:BD:E2:7C   # Ethernet — из аренды и таблицы bridge на rb5009, 2026-12-16.
                              # В /ha_info устройство называет другой адрес — 70:AF:09:BD:E2:7C
@@ -535,8 +546,9 @@ devices:
     internet: true           # обновление прошивок (requirements, U21)
     power: PoE от rb5009     # 802.3af (requirements, U23)
     link: 100 Мбит/с         # rb5009/ether6, 2026-12-16 — предел устройства
-    poe: 1,1–1,3 Вт          # 48,4 В, 24 мА без клиента радио (rb5009, 2026-12-16 16:36)
-                             # и 27 мА с подключённым Zigbee2MQTT (18:55); всего роутер
+    poe: 1,1–1,8 Вт          # 48,4 В, 24 мА без клиента радио (rb5009, 2026-12-16 16:36)
+                             # и 27 мА с подключённым Zigbee2MQTT (18:55); с border router на
+                             # радио 2 — 1,8 Вт в 20:44 и 1,3 Вт (28 мА) в 21:19; всего роутер
                              # отдаёт 7–9 Вт из 76 (ap1 и SLZB)
     connected_to: rb5009/ether6
 
@@ -854,7 +866,10 @@ services:
         internet: true       # в списке iot-internet: обновления и облачные интеграции HA.
                              # 2026-12-16: «Интернет: хост — да, Supervisor — да», счётчик
                              # правила «IOT to internet» на rb5009 растёт
-        ipv6: auto           # IPv6-роутера в IOT нет — у интерфейса только fe80::
+        ipv6: auto           # IPv6-роутера в IOT нет; с этапа 19 адрес даёт префикс, который
+                             # объявляет Thread border router: fd4c:23a7:80c9:1623::/64
+                             # (devices/home-assistant/network.txt, 2026-12-16 20:44).
+                             # В интернет и в другие VLAN он не ведёт
         from_main: ping с pc проходит, TCP — нет (curl на порт 80 — тайм-аут, снято 2026-12-16
                    14:55). Запрос приходит через роутер, ответ уходит напрямую через интерфейс
                    MAIN; роутер видит половину соединения и отбрасывает его как invalid
@@ -887,7 +902,11 @@ services:
                  гайда этапа 18, с его слов)
     apps: Zigbee2MQTT (репозиторий github.com/zigbee2mqtt/hassio-zigbee2mqtt, не Edge) —
           установлено владельцем 2026-12-16, запуск при загрузке и сторож включены (с его
-          слов); настройки — services.zigbee
+          слов); настройки — services.zigbee. С этапа 19 — Matter Server
+          (services.matter-server)
+    integrations: с этапа 19 — OpenThread Border Router (URL http://10.77.20.11:8080), Thread
+                  и Matter (шаг 2 гайда этапа 19, применён владельцем 2026-12-16). Снаружи не
+                  видно; о развилках шага владелец не сообщал
   # Брокер MQTT — отдельный контейнер в IOT (решение 2026-12-16, decisions; до него в дизайне
   # был Mosquitto внутри Home Assistant). Создан 2026-12-16, шаг 3 guides/18-slzb-zigbee.md.
   mqtt-broker:
@@ -910,6 +929,10 @@ services:
     config: services/mqtt-broker/   # mosquitto.conf, acl (права на темы), install.sh,
                              # mqtt-user, apply-config, probe; порядок — runbooks/mqtt-broker.md
     ip: 10.77.20.12
+    ipv6: с этапа 19 контейнер сам берёт адрес из префикса Thread border router
+          (fd4c:23a7:80c9:1623:be24:11ff:fe77:2012, из MAC; снято 2026-12-16 20:44). Mosquitto
+          слушает и его (listener 1883 без адреса) — логин обязателен и там; за пределы IOT
+          этот адрес не маршрутизируется
     addressing: dhcp-reservation   # аренда на rb5009: server=iot, comment=mqtt-broker, без
                              # address-lists
     vlan: IOT
@@ -938,8 +961,57 @@ services:
                              # отложена (docs/plan.md, этап 18)
   thread-border-router:
     host: slzb-mr5u          # радио 2, border router на самом устройстве
-    rest: 10.77.20.11:8080/tcp   # без пароля; в белом списке — адрес Home Assistant в IOT
-    nat64: false
+    status: работает с 2026-12-16 (этап 19, guides/19-thread-matter.md). Снято 2026-12-16
+            20:44–21:19, после перезагрузки SLZB — zb_type 8 у радио 2, порт 8080 слушает
+            (с pc — 403), префикс доходит до Home Assistant, контейнера брокера и телефона
+            в GS-IoT. Устройств Thread в сети нет — у владельца не было устройства под рукой
+            (docs/plan.md, этап 19)
+    mode: Thread+OTBR running on device (beta) — так режим называется в SLZB-OS 3.4.x; после
+          включения в меню появляется страница OTBR, устройство само включает IPv6 и mDNS
+          (руководство SLZB-OS, 2026-12-16). В /ha_info это zb_type 8; 2 — Thread для
+          внешнего border router, 0 — Zigbee Coordinator (библиотека pysmlight)
+    network_name: SLZB-be93  # сеть Thread создал сам SLZB (страница OTBR, владелец,
+                             # 2026-12-16); Home Assistant её забирает, а не создаёт. Данные
+                             # сети (HEX-encoded TLVs) содержат ключ — в репозитории их нет
+    onlink_prefix: fd4c:23a7:80c9:1623::/64   # On-link prefix (LAN) со страницы OTBR; border
+                             # router объявляет его в IOT сам — IPv6-роутера там нет. Адреса из
+                             # него взяли Home Assistant, контейнер брокера (срок 1800 с,
+                             # обновляется) и iPhone в GS-IoT (со слов владельца). Роутер
+                             # IPv6 не маршрутизирует (disable-ipv6 yes) — префикс живёт
+                             # только в IOT
+    rest: 10.77.20.11:8080/tcp   # без пароля — пароль веб-интерфейса его не защищает; свой
+                             # список адресов на странице Security (Allowed IP for OTBR REST
+                             # API, две записи). В нём только адрес Home Assistant в IOT:
+                             # с pc — ответ 403 (2026-12-16 21:19). Страница OTBR в 3.4.x
+                             # ходит к REST из браузера — чтобы она работала, компьютер на
+                             # время вписывают вторым адресом (гайд этапа 19, «Если что-то
+                             # не так»). Порт 8080 — у SMLIGHT; у других сборок OTBR 8081
+    channel: 15              # выбран в гайде этапа 19 (Zigbee — 20, Wi-Fi 2,4 ГГц — 1/6/11);
+                             # задаётся на странице OTBR. Применён владельцем по шагу 1 гайда;
+                             # с pc после этапа не проверить — REST закрыт
+    nat64: false             # снимается на странице OTBR (по умолчанию включён). Применено
+                             # владельцем по шагу 1 гайда; снаружи не проверяется
+    probe: services/thread-border-router/probe   # проверка снаружи, только GET; ключ сети
+                             # не печатает. Пока компьютера нет в списке, отвечает «закрыт
+                             # для этого адреса (403)» — это и есть норма после этапа 19
+    radio_firmware: на радио 2 заводская прошивка Thread 20250718 (ot-rcp 2.4.5.0) — border
+                    router включился на ней без обновления и поднялся после перезагрузки
+                    SLZB. Сервер обновлений SMLIGHT предлагает 20251218 (stable,
+                    openthread_rcp 2.7.2.0) и 20260416 (dev, «fix problems with OTBR starting
+                    after device reboot»). Снято 2026-12-16; обновлять — только если border
+                    router перестанет подниматься (гайд, развилки 1в и 5в)
+    devices: нет             # на 2026-12-16 ни одного устройства Thread; привязку, возврат
+                             # после перезагрузки SLZB и вопрос об интернете у телефона
+                             # владелец проверит с первым устройством (шаг 4 гайда)
+  matter-server:
+    host: home-assistant     # официальное приложение Matter Server (с версии 9.0 — matter.js),
+                             # ставится интеграцией Matter; интерфейс берёт основной
+                             # (Supervisor primary) — у нас IOT, настройки выбора нет
+    status: установлен владельцем 2026-12-16 по шагу 2 гайда этапа 19 — снаружи не видно,
+            версию и строку журнала об интерфейсе владелец не присылал. Устройств Matter нет
+    pairing: с телефона в GS-IoT; приложение Home Assistant там ходит по http://10.77.20.10
+             (Internal URL для сети GS-IoT) — имя ha из IOT недоступно (docs/design.md,
+             «Home Assistant и IoT»)
   unifi-controller:
     host: ninkear-m7
     guest: VM (Debian 13, UniFi OS Server)
