@@ -1,0 +1,61 @@
+#!/bin/sh
+# Записывает токен Cloudflare для Caddy в /etc/caddy/cloudflare.env и проверяет его.
+# В контейнере reverse-proxy лежит как /usr/local/sbin/set-cloudflare-token.
+#
+#   ssh -t pve 'pct exec 124 -- set-cloudflare-token'
+#
+# Токен читается с клавиатуры без отображения и кроме файла никуда не пишется. Перед записью
+# проверяется у Cloudflare: виден ли с ним список зон (право Zone:Read на зону, фильтр адреса)
+# и записи зоны (право на DNS). Службу скрипт не трогает: после замены токена —
+# rc-service caddy restart.
+
+set -eu
+
+ZONE=xionix.xyz
+ENV_FILE=/etc/caddy/cloudflare.env
+API=${CLOUDFLARE_API:-https://api.cloudflare.com/client/v4}
+
+die() { echo "ОШИБКА: $*" >&2; exit 1; }
+
+command -v curl >/dev/null || die "нет curl"
+command -v jq >/dev/null || die "нет jq"
+
+if [ -t 0 ]; then
+	printf 'Токен Cloudflare (ввод не отображается), затем Enter: ' >&2
+	trap 'stty echo 2>/dev/null || true' EXIT INT TERM
+	stty -echo 2>/dev/null || true
+	IFS= read -r token || true
+	stty echo 2>/dev/null || true
+	trap - EXIT INT TERM
+	echo >&2
+else
+	IFS= read -r token || true
+fi
+token=$(printf '%s' "$token" | tr -d '[:space:]')
+[ -n "$token" ] || die "пустой ввод, файл не тронут"
+[ "${#token}" -ge 30 ] || die "слишком коротко для токена (${#token} символов), файл не тронут"
+
+api() { curl -sS -m 20 -H "Authorization: Bearer $token" "$API$1"; }
+
+zones=$(api "/zones?name=$ZONE") || die "Cloudflare не ответил — есть ли у контейнера интернет?"
+if [ "$(printf '%s' "$zones" | jq -r '.success' 2>/dev/null)" != true ]; then
+	echo "Ответ Cloudflare:" >&2
+	printf '%s' "$zones" | jq -c '.errors' >&2 2>/dev/null || printf '%s\n' "$zones" >&2
+	die "токен не принят (вставлен не целиком, отозван или не проходит фильтр адреса), файл не тронут"
+fi
+zone_id=$(printf '%s' "$zones" | jq -r '.result[0].id // empty')
+[ -n "$zone_id" ] || die "токен не видит зону $ZONE: нет права Zone:Read или выбрана другая зона; файл не тронут"
+
+records=$(api "/zones/$zone_id/dns_records?per_page=1") || die "Cloudflare не ответил на запрос записей"
+if [ "$(printf '%s' "$records" | jq -r '.success' 2>/dev/null)" != true ]; then
+	echo "Ответ Cloudflare:" >&2
+	printf '%s' "$records" | jq -c '.errors' >&2 2>/dev/null || printf '%s\n' "$records" >&2
+	die "токен не читает записи зоны $ZONE: нет права DNS:Edit; файл не тронут"
+fi
+
+umask 027
+printf 'CLOUDFLARE_API_TOKEN=%s\n' "$token" >"$ENV_FILE.new"
+chown root:caddy "$ENV_FILE.new"
+chmod 640 "$ENV_FILE.new"
+mv "$ENV_FILE.new" "$ENV_FILE"
+echo "ГОТОВО: токен принят Cloudflare (зона $ZONE видна, записи читаются) и записан в $ENV_FILE"

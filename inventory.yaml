@@ -24,14 +24,17 @@
 # сервере (кроме тестовой VM Home Assistant), точки ap2–ap4 и остальное ещё не подключены.
 # Имена интерфейсов сверены с выгрузками 2026-12-15. С этапа 14 работают внутренние имена:
 # записи в Cloudflare и статические записи на rb5009 по dns.records, ведёт scripts/dns.py.
+# С этапа 15 на rb5009 работает сервер WireGuard (клиентов ведёт scripts/vpn.py), с этапа 16
+# на сервере — контейнер reverse proxy (Caddy) с сертификатом на внутреннюю зону.
 
-updated: 2026-12-15
-state: целевой план; применены этапы 3–14 (стартовая конфигурация RB5009 и CRS310,
+updated: 2026-12-16
+state: целевой план; применены этапы 3–16 (стартовая конфигурация RB5009 и CRS310,
        SSH по ключам, scripts/snapshot.sh; на RB5009 — VLAN, шлюзы, DHCP, NTP, PoE по портам,
        firewall, NAT и сервисы управления; на CRS310 — VLAN, trunk, адрес в MAIN, сервисы
        управления; основной ПК — в MAIN; сервер Proxmox — в MAIN, bridge VLAN-aware; VM
        контроллера UniFi; первая точка Wi-Fi, сети GS и GS-IoT; setup-сеть разобрана;
-       кабель провайдера — в RB5009, старый роутер выведен; внутренние имена)
+       кабель провайдера — в RB5009, старый роутер выведен; внутренние имена; WireGuard;
+       reverse proxy с wildcard-сертификатом)
 
 wan:
   type: dhcp
@@ -563,7 +566,9 @@ devices:
     tools: go-yq 4.54.1 (yq) — нужен scripts/ros.sh, scripts/pve.sh, scripts/snapshot.sh,
            scripts/dns.py, scripts/vpn.py и scripts/mac-probe.py (им ещё python3); поставлен
            2026-12-15. dig (пакет bind) — есть, нужен scripts/dns.py. wg (wireguard-tools)
-           и qrencode 4.1.1 — есть, нужны scripts/vpn.py (снято с ПК 2026-12-15)
+           и qrencode 4.1.1 — есть, нужны scripts/vpn.py (снято с ПК 2026-12-15).
+           docker 29.9.3 — есть; у контейнеров в сети bridge нет ни DNS, ни ping наружу
+           (причина не выяснялась), пробные контейнеры работают с --network host (2026-12-16)
     dns: резолвер — только роутер (10.77.10.1), домен поиска home.xionix.xyz; оба — из аренды.
          До этапа 14 в профиле NetworkManager «Wired connection 1» вручную стояли 8.8.8.8
          и 1.1.1.1 (ipv4.dns) — убраны владельцем по гайду. Снято с ПК 2026-12-15
@@ -877,10 +882,39 @@ services:
   reverse-proxy:
     host: ninkear-m7
     guest: LXC (Caddy с модулем Cloudflare)
+    status: работает с 2026-12-16 (этап 16, guides/16-reverse-proxy.md). Контейнер создан
+            в 12:03, аренда на rb5009 — bound, host-name reverse-proxy. По веб-именам pve,
+            unifi, router-ui и switch-main-ui с pc — код 200 без -k, ha — 404, HTTP — 308 на
+            HTTPS (снято 2026-12-16 13:08). В 13:03 владелец перезагрузил сервер — контейнер
+            поднят pve-guests в 13:03:55, вслед за VM 100 и 122, имена ответили сами
+    vmid: 124                # 100 + последний октет адреса MAIN
+    name: reverse-proxy      # имя контейнера и хоста; оно же — комментарий аренды на rb5009
+    mac: BC:24:11:77:10:24   # задаётся вручную (префикс Proxmox), eth0 на vmbr0 без тега
+    resources: 1 ядро, 256 МБ RAM, swap 256 МБ, диск 2 ГБ на local-lvm; непривилегированный
+    os: Alpine 3.24 из шаблона alpine-3.24-default_20261105_amd64 (лежит в local)
+    software: Caddy — официальная сборка с caddyserver.com с модулем caddy-dns/cloudflare,
+              в /usr/local/bin (не пакет Alpine); на 2026-12-16 сборка — Caddy 2.11.9,
+              модуль 0.2.4 (проверено на pc; из контейнера версию Claude не читал — у claude
+              нет pct exec). Служба OpenRC caddy под пользователем caddy
+    config: services/reverse-proxy/   # Caddyfile, служба, install.sh, скрипты; порядок
+                             # работы — runbooks/reverse-proxy.md
+    cloudflare_token: только в контейнере, /etc/caddy/cloudflare.env (root:caddy, 640); на pc
+                      и в git его нет. Имя токена в Cloudflare — homenet-reverse-proxy; права —
+                      правка DNS и чтение зоны owned_domain, фильтр адреса — wan.public_ip
+    ssh: нет; вход с хоста — pct enter. Claude проверяет прокси снаружи (curl по веб-именам);
+         с pc на 10.77.10.24 открыты только 80 и 443/tcp, 22 и 2019 закрыты (2026-12-16)
     ip: 10.77.10.24
     addressing: dhcp-reservation
-    ports: {https: 443/tcp, http: 80/tcp}   # 80 — только перенаправление на HTTPS
+    ports: {https: 443/tcp, http: 80/tcp}   # 80 — только перенаправление на HTTPS; HTTP/3
+                             # (443/udp) в Caddyfile выключен
     certificate: "*.home.xionix.xyz"
+    certificate_now: Let's Encrypt, промежуточный центр YE2, ключ ECDSA P-256; выпущен
+                     2026-12-16, действует до 2027-03-16 (90 дней; снято с pc 2026-12-16).
+                     Caddy продлевает сам, примерно за 30 дней до конца — первое продление
+                     ждать в середине февраля 2027
+    backends_checked: 2026-12-16 с pc через тестовый Caddy той же сборки — Proxmox
+                      (10.77.10.20:8006, TLS 1.3), UniFi (10.77.10.22:11443, TLS 1.3), WebFig
+                      rb5009 и crs310 (443, TLS 1.2, ECDHE-RSA-AES256-GCM-SHA384) отвечают 200
   sunshine:
     host: pc
   backups:

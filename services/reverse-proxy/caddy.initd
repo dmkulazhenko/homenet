@@ -1,0 +1,58 @@
+#!/sbin/openrc-run
+# Служба Caddy в контейнере reverse-proxy; в контейнере лежит как /etc/init.d/caddy.
+# Сделана по образцу службы из пакета caddy Alpine 3.24. Отличия: бинарник — сборка с модулем
+# Cloudflare в /usr/local/bin (пакет Alpine собран без модуля, и обновление пакета затирало
+# бы сборку), токен Cloudflare читается из файла окружения.
+
+supervisor=supervise-daemon
+
+name="Caddy"
+description="Reverse proxy of the home network"
+description_checkconfig="Check configuration"
+description_reload="Reload configuration without downtime"
+
+caddy_config="--config /etc/caddy/Caddyfile --adapter caddyfile"
+caddy_env="--envfile /etc/caddy/cloudflare.env"
+
+command=/usr/local/bin/caddy
+command_args="run $caddy_config $caddy_env"
+command_user=caddy:caddy
+# Порты 80 и 443 без root.
+capabilities="^cap_net_bind_service"
+# Сюда попадает только то, что Caddy пишет до открытия своего журнала
+# (/var/log/caddy/caddy.log, задан в Caddyfile).
+output_log=/var/log/caddy/startup.log
+error_log=/var/log/caddy/startup.log
+extra_commands="checkconfig"
+extra_started_commands="reload"
+
+depend() {
+	need net localmount
+	after firewall
+}
+
+checkconfig() {
+	ebegin "Checking configuration for $name"
+	su caddy -s /bin/sh -c "$command validate $caddy_config $caddy_env" >/dev/null 2>&1 ||
+		su caddy -s /bin/sh -c "$command validate $caddy_config $caddy_env"
+	eend $?
+}
+
+reload() {
+	checkconfig || return $?
+	ebegin "Reloading $name"
+	su caddy -s /bin/sh -c "$command reload --force $caddy_config"
+	eend $?
+}
+
+start_pre() {
+	checkpath -d -o caddy:caddy -m 0750 /var/log/caddy
+	checkpath -d -o caddy:caddy -m 0700 /var/lib/caddy
+	checkpath -f -o caddy:caddy -m 0640 /var/log/caddy/startup.log
+}
+
+stop_pre() {
+	if [ "$RC_CMD" = restart ]; then
+		checkconfig || return $?
+	fi
+}

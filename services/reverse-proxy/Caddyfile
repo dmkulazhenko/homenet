@@ -1,0 +1,88 @@
+# Reverse proxy домашней сети: контейнер reverse-proxy на сервере Proxmox
+# (inventory.yaml, services.reverse-proxy). В контейнере лежит как /etc/caddy/Caddyfile.
+#
+# Правится здесь, в репозитории; в контейнер попадает по runbooks/reverse-proxy.md.
+# Веб-имена — dns.web_names в inventory.yaml: новому имени нужны строка там, блок здесь
+# и scripts/dns.py apply. Адреса бэкендов — из inventory.yaml, здесь они повторены.
+#
+# Токен Cloudflare в этот файл не вписывается: Caddy берёт его из переменной окружения
+# CLOUDFLARE_API_TOKEN, которую читает из /etc/caddy/cloudflare.env (образец —
+# cloudflare.env.example).
+{
+	# Только Let's Encrypt: без этой строки Caddy при неудаче идёт ещё и в ZeroSSL.
+	acme_ca https://acme-v02.api.letsencrypt.org/directory
+
+	# Сертификат, его ключ и учётная запись ACME.
+	storage file_system /var/lib/caddy
+
+	# Только TCP: 443 и 80 (перенаправление на HTTPS). Без HTTP/3 по UDP.
+	servers {
+		protocols h1 h2
+	}
+
+	log {
+		output file /var/log/caddy/caddy.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+		format console {
+			time_local
+			level_format upper
+		}
+	}
+}
+
+# Бэкенд с самоподписанным сертификатом: HTTPS без проверки сертификата, HTTP/1.1.
+(self_signed) {
+	transport http {
+		tls_insecure_skip_verify
+		versions 1.1
+	}
+}
+
+*.home.xionix.xyz {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		# Проверка записи DNS-01 — через публичные резолверы, мимо роутера.
+		resolvers 1.1.1.1 9.9.9.9
+	}
+
+	# Proxmox VE — devices.ninkear-m7
+	@pve host pve.home.xionix.xyz
+	handle @pve {
+		reverse_proxy https://10.77.10.20:8006 {
+			import self_signed
+		}
+	}
+
+	# Контроллер UniFi — services.unifi-controller
+	@unifi host unifi.home.xionix.xyz
+	handle @unifi {
+		reverse_proxy https://10.77.10.22:11443 {
+			import self_signed
+		}
+	}
+
+	# WebFig роутера — devices.rb5009
+	@router-ui host router-ui.home.xionix.xyz
+	handle @router-ui {
+		reverse_proxy https://10.77.10.1 {
+			import self_signed
+		}
+	}
+
+	# WebFig свитча — devices.crs310
+	@switch-main-ui host switch-main-ui.home.xionix.xyz
+	handle @switch-main-ui {
+		reverse_proxy https://10.77.10.2 {
+			import self_signed
+		}
+	}
+
+	# ha.home.xionix.xyz (Home Assistant) появится на этапе 17.
+
+	# Любое другое имя зоны: запись со звёздочкой приводит сюда всё подряд.
+	handle {
+		respond "Нет такого веб-имени: {host}" 404
+	}
+}

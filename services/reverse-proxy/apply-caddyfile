@@ -1,0 +1,35 @@
+#!/bin/sh
+# Ставит новый Caddyfile: проверяет его, и только годный кладёт на место и даёт Caddy
+# перечитать без остановки. Негодный не применяется — работает прежний.
+# В контейнере reverse-proxy лежит как /usr/local/bin/apply-caddyfile.
+#
+#   apply-caddyfile /root/Caddyfile.new
+
+set -eu
+
+[ $# -eq 1 ] && [ -s "$1" ] || { echo "нужно: apply-caddyfile <файл>" >&2; exit 1; }
+
+target=/etc/caddy/Caddyfile
+candidate=/etc/caddy/Caddyfile.candidate
+out=$(mktemp)
+trap 'rm -f "$out" "$candidate"' EXIT
+
+install -o root -g caddy -m 0644 "$1" "$candidate"
+if ! su caddy -s /bin/sh -c "/usr/local/bin/caddy validate --config $candidate --adapter caddyfile --envfile /etc/caddy/cloudflare.env" >"$out" 2>&1; then
+	cat "$out" >&2
+	tail -n 3 /var/log/caddy/caddy.log >&2 2>/dev/null || true
+	echo "ОШИБКА: конфиг не прошёл проверку и не применён, работает прежний" >&2
+	exit 1
+fi
+
+if cmp -s "$candidate" "$target"; then
+	echo "ГОТОВО: конфиг тот же, что уже стоит"
+	exit 0
+fi
+mv "$candidate" "$target"
+if rc-service caddy status >/dev/null 2>&1; then
+	rc-service caddy reload
+	echo "ГОТОВО: конфиг применён, Caddy его перечитал"
+else
+	echo "ГОТОВО: конфиг положен на место; служба не запущена — rc-service caddy start"
+fi
