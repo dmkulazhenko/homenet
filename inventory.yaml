@@ -20,12 +20,13 @@
 # (этап 10); первая точка Wi-Fi (ap1) в rb5009/ether2 раздаёт сети GS и GS-IoT (этап 11).
 # Временная setup-сеть (192.168.77.0/24, порты rb5009/ether7 и crs310/ether8) разобрана на
 # этапе 12: на устройствах её нет, оба порта — MAIN. Выгрузки — devices/rb5009/,
-# devices/crs310/, devices/ninkear-m7/, обновляются scripts/snapshot.sh. Остальные сервисы на
-# сервере (кроме тестовой VM Home Assistant), точки ap2–ap4 и остальное ещё не подключены.
+# devices/crs310/, devices/ninkear-m7/, обновляются scripts/snapshot.sh. Точки ap2–ap4,
+# wireproxy и остальное ещё не подключены.
 # Имена интерфейсов сверены с выгрузками 2026-12-15. С этапа 14 работают внутренние имена:
 # записи в Cloudflare и статические записи на rb5009 по dns.records, ведёт scripts/dns.py.
 # С этапа 15 на rb5009 работает сервер WireGuard (клиентов ведёт scripts/vpn.py), с этапа 16
-# на сервере — контейнер reverse proxy (Caddy) с сертификатом на внутреннюю зону.
+# на сервере — контейнер reverse proxy (Caddy) с сертификатом на внутреннюю зону, с этапа 17 —
+# VM Home Assistant (IOT и MAIN), открывается по имени ha; тестовой VM 100 больше нет.
 
 updated: 2026-12-16
 state: целевой план; применены этапы 3–16 (стартовая конфигурация RB5009 и CRS310,
@@ -568,7 +569,9 @@ devices:
            2026-12-15. dig (пакет bind) — есть, нужен scripts/dns.py. wg (wireguard-tools)
            и qrencode 4.1.1 — есть, нужны scripts/vpn.py (снято с ПК 2026-12-15).
            docker 29.9.3 — есть; у контейнеров в сети bridge нет ни DNS, ни ping наружу
-           (причина не выяснялась), пробные контейнеры работают с --network host (2026-12-16)
+           (причина не выяснялась), пробные контейнеры работают с --network host (2026-12-16).
+           qemu на pc не установлен; пробная VM (этап 17) запускалась из контейнера Alpine —
+           apk add qemu-system-x86_64 ovmf, ключи --device /dev/kvm --network host (2026-12-16)
     dns: резолвер — только роутер (10.77.10.1), домен поиска home.xionix.xyz; оба — из аренды.
          До этапа 14 в профиле NetworkManager «Wired connection 1» вручную стояли 8.8.8.8
          и 1.1.1.1 (ipv4.dns) — убраны владельцем по гайду. Снято с ПК 2026-12-15
@@ -776,36 +779,70 @@ services:
   home-assistant:
     host: ninkear-m7
     guest: VM (Home Assistant OS)
-    status: по дизайну ещё не установлен — это этап 17. На сервере работает тестовая VM (test_vm
-            ниже) — владелец пробовал Home Assistant; переносить из неё нечего, на этапе 17 она
-            удаляется, Home Assistant ставится заново (владелец, 2026-12-15; decisions)
-    # Тестовая VM: к целевому состоянию не относится, значения ниже — не план. Снято
-    # с сервера 2026-12-15 (qm config, гостевой агент); в саму систему Claude не заглядывал.
-    test_vm:
-      vmid: 100
-      name: homeassistant
-      os: Home Assistant OS 18.4   # установлена скриптом community-scripts; дополнений нет —
-                             # работают только штатные контейнеры
-      resources: 4 ядра, 8 ГБ RAM, диск 64 ГБ на local-lvm   # в дизайне заложено 4 ГБ
-      onboot: true
-      net0: virtio, MAC 02:42:3C:04:FB:D8, vmbr0 без тега, firewall Proxmox выключен
-      ip: 10.77.10.102       # с этапа 9 — динамическая аренда в MAIN (до него 192.168.0.106
-                             # от старого роутера); из старой сети и старого Wi-Fi недоступна.
-                             # 2026-12-15 11:42, через 10 минут после старта: ping и порт
-                             # наблюдателя 4357 отвечают, веб-интерфейс 8123 — нет; причина
-                             # не выяснялась, VM тестовая
-      usb: 0bda:b85b         # Bluetooth-адаптер сервера проброшен в VM
+    status: работает с 2026-12-16 (этап 17, guides/17-home-assistant.md). VM создана в 14:12
+            из образа Home Assistant OS, установка с нуля; тестовая VM 100 (проба владельца,
+            community-scripts) и десять её архивов удалены в тот же день. По имени ha с pc —
+            код 200 без -k, HTTP — 308 на HTTPS (снято 2026-12-16 14:55); вход с телефона дома
+            и через VPN — со слов владельца
+    vmid: 121                # 100 + последний октет адреса MAIN; читают services/home-assistant/ha
+                             # и set-network
+    name: home-assistant     # имя VM; оно же — комментарий аренды на rb5009. Имя хоста в самой
+                             # системе — homeassistant (по умолчанию; оно же в аренде)
+    resources: 2 ядра (cpu host), 4 ГБ RAM, диск 32 ГБ на local-lvm (размер образа); q35, UEFI
+               без Secure Boot, гостевой агент; firewall Proxmox на net0 и net1 выключен
+    onboot: true             # вместе с сервером ещё не проверялось: сервер после создания VM
+                             # не перезагружался
+    usb: 0bda:b85b           # Bluetooth-адаптер сервера (Realtek) проброшен в VM — владелец,
+                             # 2026-12-16, шаг 7 гайда; в дизайне его не было (decisions)
+    version: Home Assistant OS 18.4, Supervisor 2026.12.2, Core 2026.12.2 (вывод set-network
+             --show 2026-12-16, devices/home-assistant/network.txt). На 2026-12-16 это
+             стабильные версии (version.home-assistant.io)
+    image: haos_ova-18.4.qcow2.xz — лежит на сервере в /var/lib/vz/template/cache (остался от
+           тестовой VM); SHA-256 756ec485…a35dc02d совпал с опубликованным на GitHub
+           (home-assistant/operating-system, выпуск 18.4 от 2026-10-27). VM 121 создана из него
+    access: SSH в VM нет; команды ha — с pc через гостевой агент (services/home-assistant/ha),
+            консоль — qm terminal с сервера. Порядок работы — runbooks/home-assistant.md.
+            Запускает владелец — на сервер команды идут под root; Claude проверяет снаружи
+    account: учётная запись создана владельцем в мастере первого входа 2026-12-16; пароль —
+             у владельца, в репозитории его нет
     interfaces:
       IOT:                   # основной: маршрут по умолчанию, Matter и Thread
         ip: 10.77.20.10
-        addressing: dhcp-reservation
-        internet: true       # в списке iot-internet: обновления и облачные интеграции HA
-        ipv6: auto
+        mac: BC:24:11:77:20:10   # net0 VM: vmbr0 с тегом vlans.IOT.id; задаётся вручную
+        name: enp6s18        # имя в Home Assistant OS; скрипты ищут интерфейс по MAC
+        addressing: dhcp-reservation   # аренда на rb5009: server=iot, comment=home-assistant,
+                             # address-lists=iot-internet; 2026-12-16 14:55 — bound, адрес
+                             # в списке iot-internet с 14:13
+        internet: true       # в списке iot-internet: обновления и облачные интеграции HA.
+                             # 2026-12-16: «Интернет: хост — да, Supervisor — да», счётчик
+                             # правила «IOT to internet» на rb5009 растёт
+        ipv6: auto           # IPv6-роутера в IOT нет — у интерфейса только fe80::
+        from_main: ping с pc проходит, TCP — нет (curl на порт 80 — тайм-аут, снято 2026-12-16
+                   14:55). Запрос приходит через роутер, ответ уходит напрямую через интерфейс
+                   MAIN; роутер видит половину соединения и отбрасывает его как invalid
+                   (счётчик «forward — drop invalid» вырос на 9 за одну попытку). Из MAIN — имя
+                   ha или адрес MAIN
       MAIN:                  # reverse-proxy, Wake-on-LAN, обнаружение устройств MAIN
         ip: 10.77.10.21
-        addressing: static, без шлюза
-        ipv6: disabled
-    web_name: ha.home.xionix.xyz   # HTTPS на reverse-proxy, до HA — HTTP на порт 8123
+        mac: BC:24:11:77:10:21   # net1 VM: vmbr0 без тега; задаётся вручную
+        name: enp6s19        # имя в Home Assistant OS
+        addressing: static, без шлюза   # аренды на роутере нет; задаёт services/home-assistant/set-network
+                             # (ha network update). Адрес 10.77.10.21 — вне пула DHCP MAIN.
+                             # Перезагрузку VM настройка пережила (2026-12-16, шаг 6 гайда)
+        ipv6: disabled       # в Home Assistant «disabled» оставляет локальный адрес fe80::
+                             # (NetworkManager link-local) — так и на VM 121
+    adapters: в настройках Home Assistant (Settings → System → Network → Network adapter)
+              отмечены оба — со слов владельца, 2026-12-16; снаружи не проверяется
+    web_name: ha.home.xionix.xyz   # HTTPS на reverse-proxy, до HA — HTTP на адрес MAIN
+    web_port: 80             # с Home Assistant 2026.8 на Home Assistant OS веб-интерфейс слушает
+                             # 80. Порт 8123 в пробной VM на pc до первого входа отвечал
+                             # перенаправлением (307) на 80; на VM 121 после настройки он
+                             # закрыт — connection refused (2026-12-16 14:55)
+    trusted_proxy: services.reverse-proxy.ip   # задаётся в интерфейсе: Settings → System →
+                             # Network → HTTP server (с 2026.8 не в configuration.yaml); без
+                             # него запросы от прокси получают 400. Задано владельцем
+                             # 2026-12-16: через прокси — 200, а прямой запрос с pc
+                             # с заголовком X-Forwarded-For — 400 (pc прокси не считается)
     mqtt:
       broker: приложение Mosquitto в Home Assistant
       dns_name: iot-mqtt.home.xionix.xyz
@@ -941,10 +978,15 @@ services:
                        в бэкапах роутера их нет. Потерян файл — scripts/vpn.py apply создаст
                        новый ключ, и профиль этому клиенту выдаётся заново
     proxmox_guests: vzdump на локальный SSD ninkear-m7   # решение владельца; внешнего диска нет
-    proxmox_guests_now: задание vzdump уже есть (снято с сервера 2026-12-15) — заведено
-                        для тестовой VM Home Assistant и исчезнет вместе с ней — VM 100, ежедневно
-                        в 03:00, snapshot, zstd, хранилище local, хранить 7 дневных и 4
-                        недельных; последний бэкап 2026-12-15, около 2,2 ГБ
+    proxmox_guests_now: задание vzdump одно — backup-011e52ef-127f (снято с сервера
+                        2026-12-16 14:55), ежедневно в 03:00, snapshot, zstd, хранилище local,
+                        хранить 7 дневных и 4 недельных. Заведено для тестовой VM 100, на этапе
+                        17 переведено на VM 121 (pvesh set /cluster/backup/<id> --vmid 121 —
+                        сработало). Архивы VM 100 удалены, /var/lib/vz/dump пуст; первый архив
+                        VM 121 появится 2026-12-17 в 03:00 — ещё не проверено. VM 122
+                        и контейнер 124 в задание не входят (этап 23). При удалении VM
+                        с --purge Proxmox удаляет и задание, в котором больше никого нет
+                        (исходники PVE 9.3.1)
 
 # Появится позже (docs/requirements.md, раздел 5)
 planned:

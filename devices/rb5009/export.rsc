@@ -111,6 +111,8 @@ add address=10.77.10.22 comment=unifi-controller mac-address=\
 add address=10.77.10.11 comment=ap1 mac-address=74:F9:2C:BE:0C:FF server=main
 add address=10.77.10.24 comment=reverse-proxy mac-address=BC:24:11:77:10:24 \
     server=main
+add address=10.77.20.10 address-lists=iot-internet comment=home-assistant \
+    mac-address=BC:24:11:77:20:10 server=iot
 /ip dns
 set allow-remote-requests=yes servers=1.1.1.1,9.9.9.9
 /ip firewall filter

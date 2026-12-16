@@ -1,0 +1,5 @@
+Home Assistant: Core 2026.12.2, Supervisor 2026.12.2, OS 18.4, состояние running
+IOT  enp6s18  BC:24:11:77:20:10  основной: да   IPv4 auto   10.77.20.10/24  шлюз 10.77.20.1  IPv6 auto     fe80::5c7b:425e:bb85:c45a/64
+MAIN enp6s19  BC:24:11:77:10:21  основной: нет  IPv4 static 10.77.10.21/24  шлюз —           IPv6 disabled fe80::3667:6179:532c:dc5d/64
+Интернет: хост — да, Supervisor — да
+ОК: сеть соответствует дизайну

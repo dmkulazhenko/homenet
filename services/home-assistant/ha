@@ -1,0 +1,35 @@
+#!/bin/sh
+# Выполняет команду `ha` (CLI Home Assistant) внутри VM home-assistant — через гостевой агент
+# Proxmox: SSH в самой VM нет. Запускает владелец на ПК; на сервер идёт под root (имя pve
+# в ~/.ssh/config), поэтому Claude этот скрипт не запускает.
+#
+#   services/home-assistant/ha info
+#   services/home-assistant/ha network info
+#   services/home-assistant/ha core restart
+#
+# Номер VM — services.home-assistant.vmid в inventory.yaml. Аргументы с пробелами и кавычками
+# не поддерживаются. Ждёт ответа HA_TIMEOUT секунд (по умолчанию 120).
+# Код возврата — как у самой команды `ha`. Нужны yq (пакет go-yq) и python3.
+# Порядок работы — runbooks/home-assistant.md.
+
+set -eu
+
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+vmid=$(yq -r '.services."home-assistant".vmid' "$repo/inventory.yaml")
+case $vmid in
+'' | *[!0-9]*) echo "ha: в inventory.yaml нет services.home-assistant.vmid" >&2; exit 2 ;;
+esac
+
+ssh pve "qm guest exec $vmid --timeout ${HA_TIMEOUT:-120} -- /usr/bin/ha $*" | python3 -c '
+import json, sys
+
+try:
+    r = json.load(sys.stdin)
+except ValueError:
+    sys.exit("ha: гостевой агент не ответил — VM выключена или ещё загружается")
+if "exited" not in r:
+    sys.exit("ha: команда не уложилась в отведённое время (pid %s), см. HA_TIMEOUT" % r.get("pid"))
+sys.stdout.write(r.get("out-data", ""))
+sys.stderr.write(r.get("err-data", ""))
+sys.exit(r.get("exitcode", 1))
+'

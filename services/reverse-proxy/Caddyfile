@@ -79,7 +79,13 @@
 		}
 	}
 
-	# ha.home.xionix.xyz (Home Assistant) появится на этапе 17.
+	# Home Assistant — services.home-assistant, интерфейс MAIN. До него — HTTP, порт 80.
+	# В самом Home Assistant адрес прокси указан как доверенный, иначе он отвечает 400
+	# (runbooks/home-assistant.md).
+	@ha host ha.home.xionix.xyz
+	handle @ha {
+		reverse_proxy 10.77.10.21:80
+	}
 
 	# Любое другое имя зоны: запись со звёздочкой приводит сюда всё подряд.
 	handle {

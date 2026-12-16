@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Приводит сеть VM home-assistant к дизайну (docs/design.md, «Home Assistant и IoT»).
+
+  IOT  — основной интерфейс: адрес по DHCP (закреплённая аренда), IPv6 — авто;
+  MAIN — статический адрес без шлюза, IPv6 выключен.
+
+  services/home-assistant/set-network          дождаться Supervisor, привести, показать итог
+  services/home-assistant/set-network --show   только показать, ничего не менять
+
+Запускает владелец на ПК: команды идут в VM через services/home-assistant/ha (root на
+сервере). Адреса и MAC берутся из inventory.yaml (services.home-assistant, vlans.MAIN);
+интерфейсы в VM ищутся по MAC, а не по имени. Повторный запуск безопасен: меняется только
+то, что расходится. Код возврата 0 — сеть соответствует дизайну, 1 — нет.
+Нужны yq (пакет go-yq) и python3. Порядок работы — runbooks/home-assistant.md.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+HA = os.environ.get("HA_CMD", os.path.join(HERE, "ha"))
+WAIT_SECONDS = 900  # первый запуск: Supervisor обновляет сам себя, до этого сеть не меняется
+
+
+def inventory(path):
+    out = subprocess.run(
+        ["yq", "-r", path, os.path.join(REPO, "inventory.yaml")],
+        capture_output=True, text=True, check=False,
+    ).stdout.strip()
+    if not out or out == "null":
+        sys.exit(f"set-network: в inventory.yaml нет значения {path}")
+    return out
+
+
+def ha_json(*args):
+    """Ответ `ha … --raw-json` как (data, ошибка)."""
+    run = subprocess.run([HA, *args, "--raw-json"], capture_output=True, text=True, check=False)
+    try:
+        reply = json.loads(run.stdout)
+    except ValueError:
+        return None, (run.stderr or run.stdout).strip() or "пустой ответ"
+    if reply.get("result") != "ok":
+        return None, reply.get("message") or "ошибка без текста"
+    return reply.get("data") or {}, None
+
+
+def wait_ready():
+    deadline = time.time() + WAIT_SECONDS
+    last = None
+    while True:
+        info, error = ha_json("info")
+        state = info.get("state") if info else error
+        if info and state == "running":
+            return info
+        if state != last:
+            print(f"жду Supervisor: {state}", flush=True)
+            last = state
+        if time.time() > deadline:
+            sys.exit("СТОП: Supervisor не дошёл до состояния running за 15 минут")
+        time.sleep(10)
+
+
+def interfaces(mac_iot, mac_main):
+    data, error = ha_json("network", "info")
+    if data is None:
+        sys.exit(f"СТОП: ha network info: {error}")
+    by_mac = {i["mac"].upper(): i for i in data["interfaces"]}
+    missing = [m for m in (mac_iot, mac_main) if m not in by_mac]
+    if missing:
+        sys.exit(f"СТОП: в VM нет интерфейса с MAC {', '.join(missing)} — есть {', '.join(by_mac)}")
+    return data, by_mac[mac_iot], by_mac[mac_main]
+
+
+def main_ok(i, address):
+    v4, v6 = i["ipv4"], i["ipv6"]
+    return (v4["method"] == "static" and v4["address"] == [address]
+            and not v4["gateway"] and v6["method"] == "disabled")
+
+
+def iot_ok(i):
+    return i["ipv4"]["method"] == "auto" and i["ipv6"]["method"] == "auto"
+
+
+def update(name, *options):
+    """ha network update с повторами: Supervisor на первом запуске может перезапускаться."""
+    for attempt in range(12):
+        _, error = ha_json("network", "update", name, *options)
+        if error is None:
+            return
+        print(f"{name}: {error} — повтор через 15 с", flush=True)
+        time.sleep(15)
+    sys.exit(f"СТОП: не удалось изменить {name}: {error}")
+
+
+def line(role, i):
+    v4, v6 = i["ipv4"], i["ipv6"]
+    return (f"{role:<5}{i['interface']:<9}{i['mac']}  основной: {'да ' if i['primary'] else 'нет'}  "
+            f"IPv4 {v4['method']:<7}{', '.join(v4['address']) or '—':<16}шлюз {v4['gateway'] or '—':<12}"
+            f"IPv6 {v6['method']:<9}{', '.join(v6['address']) or '—'}")
+
+
+def main():
+    show_only = sys.argv[1:] == ["--show"]
+    if sys.argv[1:] and not show_only:
+        sys.exit(__doc__)
+
+    service = '.services."home-assistant"'
+    mac_iot = inventory(f"{service}.interfaces.IOT.mac").upper()
+    mac_main = inventory(f"{service}.interfaces.MAIN.mac").upper()
+    prefix = inventory(".vlans.MAIN.subnet").split("/")[1]
+    prefix_iot = inventory(".vlans.IOT.subnet").split("/")[1]
+    main_address = f"{inventory(f'{service}.interfaces.MAIN.ip')}/{prefix}"
+    iot_address = f"{inventory(f'{service}.interfaces.IOT.ip')}/{prefix_iot}"
+
+    if show_only:
+        info, error = ha_json("info")
+        if info is None:
+            sys.exit(f"СТОП: ha info: {error}")
+    else:
+        info = wait_ready()
+    net, iot, main_if = interfaces(mac_iot, mac_main)
+
+    if not show_only:
+        changed = False
+        if not main_ok(main_if, main_address):
+            print(f"MAIN {main_if['interface']}: ставлю {main_address} без шлюза, IPv6 выключаю", flush=True)
+            update(main_if["interface"], "--ipv4-method", "static", "--ipv4-address", main_address,
+                   "--ipv6-method", "disabled")
+            changed = True
+        if not iot_ok(iot):
+            print(f"IOT {iot['interface']}: ставлю IPv4 и IPv6 в авто", flush=True)
+            update(iot["interface"], "--ipv4-method", "auto", "--ipv6-method", "auto")
+            changed = True
+        if changed:
+            time.sleep(10)
+            net, iot, main_if = interfaces(mac_iot, mac_main)
+
+    print(f"Home Assistant: Core {info.get('homeassistant')}, Supervisor {info.get('supervisor')}, "
+          f"OS {info.get('hassos')}, состояние {info.get('state')}")
+    print(line("IOT", iot))
+    print(line("MAIN", main_if))
+    print(f"Интернет: хост — {'да' if net.get('host_internet') else 'нет'}, "
+          f"Supervisor — {'да' if net.get('supervisor_internet') else 'нет'}")
+
+    problems = []
+    if not main_ok(main_if, main_address):
+        problems.append(f"MAIN: нужен static {main_address} без шлюза и IPv6 disabled")
+    if not iot_ok(iot):
+        problems.append("IOT: нужны IPv4 auto и IPv6 auto")
+    if iot["ipv4"]["address"] != [iot_address]:
+        problems.append(f"IOT: адрес не {iot_address} — аренда на роутере не закреплена или не выдана")
+    if not iot["primary"] or main_if["primary"]:
+        problems.append("основной интерфейс — не IOT")
+    if not net.get("host_internet"):
+        problems.append("у хоста нет интернета (адрес в IOT должен быть в списке iot-internet)")
+    if problems:
+        print("РАСХОЖДЕНИЕ: " + "; ".join(problems))
+        sys.exit(1)
+    print("ОК: сеть соответствует дизайну")
+
+
+if __name__ == "__main__":
+    main()
