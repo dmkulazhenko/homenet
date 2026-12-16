@@ -13,13 +13,13 @@ set disable-ipv6=yes
 set rest-plain=no rest-secure=no
 /ip service
 set ftp disabled=yes
-set ssh available-from=10.77.10.0/24
+set ssh available-from=10.77.10.0/24,10.77.99.0/24
 set telnet disabled=yes
 set www disabled=yes
-set www-ssl available-from=10.77.10.0/24 certificate=webfig disabled=no \
-    tls-version=only-1.2
+set www-ssl available-from=10.77.10.0/24,10.77.99.0/24 certificate=webfig \
+    disabled=no tls-version=only-1.2
 set reverse-proxy disabled=yes
-set winbox available-from=10.77.10.0/24
+set winbox available-from=10.77.10.0/24,10.77.99.0/24
 set api disabled=yes
 set api-ssl disabled=yes
 /interface bridge

@@ -8,6 +8,7 @@ add comment="uplink to the internet" name=WAN
 add comment="vlan MAIN" name=MAIN
 add comment="vlan IOT" name=IOT
 add comment="MAC access and neighbor discovery" name=MGMT
+add comment="WireGuard clients" name=VPN
 /ip neighbor discovery-settings
 set discover-interface-list=MGMT
 /ipv6 settings
@@ -49,13 +50,13 @@ add name=iot ranges=10.77.20.200-10.77.20.249
 set rest-plain=no rest-secure=no
 /ip service
 set ftp disabled=yes
-set ssh available-from=10.77.10.0/24
+set ssh available-from=10.77.10.0/24,10.77.99.0/24
 set telnet disabled=yes
 set www disabled=yes
-set www-ssl available-from=10.77.10.0/24 certificate=webfig disabled=no \
-    tls-version=only-1.2
+set www-ssl available-from=10.77.10.0/24,10.77.99.0/24 certificate=webfig \
+    disabled=no tls-version=only-1.2
 set reverse-proxy disabled=yes
-set winbox available-from=10.77.10.0/24
+set winbox available-from=10.77.10.0/24,10.77.99.0/24
 set api disabled=yes
 set api-ssl disabled=yes
 /interface bridge
@@ -65,6 +66,8 @@ add admin-mac=38:32:7A:55:A6:C5 auto-mac=no frame-types=\
 set [ find default-name=ether1 ] poe-out=off
 set [ find default-name=ether7 ] poe-out=off
 set [ find default-name=ether8 ] mac-address=E0:D3:62:A7:01:F9 poe-out=off
+/interface wireguard
+add comment="VPN: WireGuard server" listen-port=32123 mtu=1420 name=wg-home
 /interface vlan
 add interface=bridge name=vlan10-main vlan-id=10
 add interface=bridge name=vlan20-iot vlan-id=20
@@ -73,10 +76,25 @@ add interface=ether8 list=WAN
 add interface=vlan10-main list=MAIN
 add interface=vlan20-iot list=IOT
 add interface=vlan10-main list=MGMT
+add interface=wg-home list=VPN
+/interface wireguard peers
+add allowed-address=10.77.99.11/32 !client-listen-port comment=xio-iph \
+    interface=wg-home name=xio-iph public-key=\
+    "HMO9EhWdohf860J3yJ3IILQ5Fi5GpsHp0lSM4BeuCT8=" responder=yes
+add allowed-address=10.77.99.12/32 !client-listen-port comment=unh-iph \
+    interface=wg-home name=unh-iph public-key=\
+    "isPsgksyZFP96HyUSlbt4umWlPI/sIN2Qzh0MoYUyVM=" responder=yes
+add allowed-address=10.77.99.13/32 !client-listen-port comment=xio-mbp \
+    interface=wg-home name=xio-mbp public-key=\
+    "yfbqdOQMJWwIajd6HKpmhbALgqUgffVNZAWGTGdUCxg=" responder=yes
+add allowed-address=10.77.99.14/32 !client-listen-port comment=xio-ipd \
+    interface=wg-home name=xio-ipd public-key=\
+    "Nn5lmnxfoO/lToUjg25fdauxx4chy1iD59yTYADtAlc=" responder=yes
 /ip address
 add address=10.77.10.1/24 comment=MAIN interface=vlan10-main network=\
     10.77.10.0
 add address=10.77.20.1/24 comment=IOT interface=vlan20-iot network=10.77.20.0
+add address=10.77.99.1/24 comment=VPN interface=wg-home network=10.77.99.0
 /ip dhcp-client
 add comment=WAN interface=ether8 name=client1 use-peer-dns=no use-peer-ntp=no
 /ip dhcp-server
@@ -106,6 +124,10 @@ add action=accept chain=input comment="input: IOT DNS, DHCP, NTP" dst-port=\
     53,67,123 in-interface-list=IOT protocol=udp
 add action=accept chain=input comment="input: IOT DNS over TCP" dst-port=53 \
     in-interface-list=IOT protocol=tcp
+add action=accept chain=input comment="input: WireGuard from internet" \
+    dst-port=32123 in-interface-list=WAN protocol=udp
+add action=accept chain=input comment="input: VPN, everything" \
+    in-interface-list=VPN
 add action=drop chain=input comment="input: drop everything else"
 add action=accept chain=forward comment=\
     "forward: established, related, untracked" connection-state=\
@@ -119,6 +141,14 @@ add action=accept chain=forward comment="forward: MAIN to IOT" \
 add action=accept chain=forward comment=\
     "forward: IOT to internet, iot-internet only" in-interface-list=IOT \
     out-interface-list=WAN src-address-list=iot-internet
+add action=accept chain=forward comment="forward: VPN to internet" \
+    in-interface-list=VPN out-interface-list=WAN
+add action=accept chain=forward comment="forward: VPN to MAIN" \
+    in-interface-list=VPN out-interface-list=MAIN
+add action=accept chain=forward comment="forward: VPN to IOT" \
+    in-interface-list=VPN out-interface-list=IOT
+add action=accept chain=forward comment="forward: MAIN to VPN" \
+    in-interface-list=MAIN out-interface-list=VPN
 add action=drop chain=forward comment="forward: drop everything else"
 /ip firewall nat
 add action=masquerade chain=srcnat comment="nat: masquerade to WAN" \

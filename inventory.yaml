@@ -81,7 +81,7 @@ addressing:
   exceptions:
     - rb5009 — сам сервер DHCP, адреса заданы на нём
     - home-assistant, интерфейс MAIN — статика без шлюза (иначе два маршрута по умолчанию)
-    - клиенты WireGuard — адрес задаётся в профиле клиента
+    - клиенты WireGuard — адрес задаётся в профиле клиента (services.wireguard-server.peers)
 
 vlans:
   MAIN:
@@ -271,7 +271,7 @@ devices:
       services: {ssh: 22/tcp, winbox: 8291/tcp, webfig: 443/tcp}   # webfig — сервис www-ssl,
                              # только HTTPS, TLS 1.2. Выключены: telnet, ftp, www (HTTP), api,
                              # api-ssl, reverse-proxy, REST API, bandwidth server, MAC ping
-      available_from: [10.77.10.0/24]   # только MAIN; подсеть VPN добавит этап 15
+      available_from: [10.77.10.0/24, 10.77.99.0/24]   # MAIN и VPN (с этапа 15)
       certificate: webfig    # самоподписанный, RSA 2048, имя rb5009.home.xionix.xyz и адрес
                              # 10.77.10.1, действует до 2036-12-12; в выгрузку не попадает.
                              # Имя в нём — прежнее (до переименования 2026-12-15, теперь
@@ -283,7 +283,7 @@ devices:
                              # в порту MAIN входит по MAC. Клиент /tool/mac-telnet самого
                              # RouterOS с interface=vlan10-main не соединяется — причина
                              # не выяснена, запасному входу не мешает
-    interface_lists: [WAN, MAIN, IOT, MGMT]
+    interface_lists: [WAN, MAIN, IOT, MGMT, VPN]   # VPN — wg-home, с этапа 15
     connected_to: провайдер через ether8 (см. wan), с этапа 13;
                   ether1 — trunk в crs310/ether1 (с этапа 8, линк 2,5 Гбит/с)
     # Закреплённые аренды на сервере main: pc (10.77.10.50) и crs310 (10.77.10.2) — этап 8,
@@ -386,7 +386,7 @@ devices:
       services: {ssh: 22/tcp, winbox: 8291/tcp, webfig: 443/tcp}   # как на rb5009: www-ssl,
                              # только HTTPS, TLS 1.2. Выключены: telnet, ftp, www (HTTP), api,
                              # api-ssl, reverse-proxy, REST API, bandwidth server, MAC ping
-      available_from: [10.77.10.0/24]   # только MAIN; подсеть VPN добавит этап 15
+      available_from: [10.77.10.0/24, 10.77.99.0/24]   # MAIN и VPN (с этапа 15)
       certificate: webfig    # самоподписанный, RSA 2048, имя crs310.home.xionix.xyz и адрес
                              # 10.77.10.2, действует до 2036-12-12; в выгрузку не попадает.
                              # Имя в нём — прежнее (теперь switch-main.home.xionix.xyz), как
@@ -561,13 +561,22 @@ devices:
                               # проверено 2026-12-15 на адресах 192.0.2.1 и 198.51.100.7.
                               # manual.mikrotik.com через него отвечает 403, напрямую — 200
     tools: go-yq 4.54.1 (yq) — нужен scripts/ros.sh, scripts/pve.sh, scripts/snapshot.sh,
-           scripts/dns.py и scripts/mac-probe.py (им ещё python3); поставлен 2026-12-15.
-           dig (пакет bind) — есть, нужен scripts/dns.py
+           scripts/dns.py, scripts/vpn.py и scripts/mac-probe.py (им ещё python3); поставлен
+           2026-12-15. dig (пакет bind) — есть, нужен scripts/dns.py. wg (wireguard-tools)
+           и qrencode 4.1.1 — есть, нужны scripts/vpn.py (снято с ПК 2026-12-15)
     dns: резолвер — только роутер (10.77.10.1), домен поиска home.xionix.xyz; оба — из аренды.
          До этапа 14 в профиле NetworkManager «Wired connection 1» вручную стояли 8.8.8.8
          и 1.1.1.1 (ipv4.dns) — убраны владельцем по гайду. Снято с ПК 2026-12-15
     firewall: нет — ufw установлен, но выключен (ENABLED=no); временный HTTP-сервер на pc
               (порт 8011) с сервера Proxmox отвечает. Проверено 2026-12-15
+    ssh_server: sshd запущен, слушает 22 на всех адресах; вход только по ключу и только
+                пользователю xionix (/etc/ssh/sshd_config.d/10-xio.conf); в authorized_keys
+                один ключ — макбука (xionix@xio-mbp.local). Снято с ПК 2026-12-15.
+                До 2026-12-15 входящий SSH не работал — в профиле NetworkManager
+                «Wired connection 1» от старой сети оставалось правило «sport 22 → таблица 100»
+                с маршрутом по умолчанию через 192.168.0.1, и ответы sshd уходили на
+                несуществующий шлюз. Владелец убрал его по гайду 15 (шаг 6); 2026-12-16
+                в ip rule и в профиле (ipv4.routes, ipv4.routing-rules) его нет
     mirrors_note: mirrors.manjaro.org и mirrors2.manjaro.org (единственные в mirrorlist) с ПК
                   напрямую не отвечают по TCP 80/443, ping проходит; через local_proxy и на
                   других зеркалах (mirror.datacenter.by, ftp.gwdg.de) всё работает. Причина не
@@ -587,10 +596,10 @@ devices:
     connected_to: crs310/ether3   # с этапа 4, с этапа 8 — в MAIN
 
   macbook:
-    model: MacBook Pro, Mac17,2   # владелец (system_profiler), 2026-12-15
+    model: MacBook Pro 14" 2025, Mac17,2   # владелец (system_profiler), 2026-12-15
     role: ноутбук владельца; при внедрении — второе устройство для шагов без интернета
-          и проверки портов (владелец, 2026-12-15); в отъезде — клиент WireGuard
-          (requirements, R2)
+          и проверки портов (владелец, 2026-12-15); в отъезде — клиент WireGuard xio-mbp
+          (requirements, R2; services.wireguard-server.peers)
     status: есть
     hostname: xio-mbp         # из аренды DHCP на rb5009, 2026-12-15
     mac: 00:E0:4C:68:00:9D    # Ethernet-адаптер (префикс Realtek); из аренды DHCP на rb5009,
@@ -723,9 +732,42 @@ services:
     client_dns: 10.77.99.1   # в обоих профилях
     profiles:
       home: {allowed_ips: 10.77.0.0/16}   # только домашние подсети
-      full: {allowed_ips: 0.0.0.0/0}      # весь трафик через дом
-    keys: создаются на клиенте; на роутере только публичные
-    peers: []                # клиентов пока нет, владелец добавит позже (requirements, U22)
+      full: {allowed_ips: 0.0.0.0/0}      # весь трафик через дом. IPv6 (::/0) не добавлен:
+                             # при проверке этапа 15 менять не пришлось (владелец, 2026-12-16)
+    keys: secrets/wireguard/<имя>.key   # вне git. Пару ключей клиента создаёт scripts/vpn.py
+                             # на pc (решение владельца 2026-12-15, заменяет Р11); на роутер
+                             # уходит только публичный ключ. У клиента одна пара на оба профиля
+    tool: scripts/vpn.py     # check — сверка (без секретов); plan, apply, add, remove — peers
+                             # на роутере по списку peers ниже; show и export — профили
+                             # (QR-код и .conf). Порядок работы — runbooks/vpn.md
+    # Интерфейс, адрес, список VPN, правила firewall и available-from применены на этапе 15
+    # (шаги 1–2 гайда), сняты с rb5009 и crs310 2026-12-15 18:45. Четыре peers заведены
+    # 2026-12-15 командой scripts/vpn.py apply; у каждого responder=yes, без общего ключа
+    # и keepalive. Этап закрыт 2026-12-16: выгрузка после перезагрузки роутера та же,
+    # scripts/vpn.py check расхождений не находит.
+    interface: wg-home       # интерфейс WireGuard на rb5009, MTU 1420
+    interface_list: VPN      # список интерфейсов для правил firewall
+    public_key: Mq+fQ9c+uMBlZxPqxF21Rsg1veIRXmQdid+vl+nfcHQ=   # публичный ключ wg-home, снят
+                             # с rb5009 2026-12-15; идёт в профили клиентов. Меняется, если
+                             # интерфейс пересоздать, — тогда все профили выдаются заново
+    client_tunnels: {home: home, full: home-full}   # имена туннелей в приложении WireGuard
+    # Источник правды для клиентов: scripts/vpn.py приводит peers на роутере к этому списку.
+    # Новый клиент — scripts/vpn.py add <имя> "<описание>": строку сюда он впишет сам.
+    # Имена — <чей>-<что>: xio — владелец, unh — супруга; iph — iPhone, mbp — MacBook Pro,
+    # ipd — iPad (владелец, 2026-12-15).
+    peers:
+      - name: xio-iph
+        address: 10.77.99.11
+        device: "iPhone 14 Pro Max, телефон владельца"
+      - name: unh-iph
+        address: 10.77.99.12
+        device: "iPhone 17 Pro Max, телефон супруги"
+      - name: xio-mbp
+        address: 10.77.99.13
+        device: "MacBook Pro 14\" 2025, ноутбук владельца (devices.macbook)"
+      - name: xio-ipd
+        address: 10.77.99.14
+        device: "iPad 11\" 2018, планшет владельца"
   home-assistant:
     host: ninkear-m7
     guest: VM (Home Assistant OS)
@@ -848,15 +890,22 @@ services:
     routeros_text: devices/<имя>/export.rsc в git, через scripts/snapshot.sh (концы строк LF,
                    первая строка без даты)
     routeros_full: вручную при закрытии этапа, с паролем, вне git
-    routeros_full_now: актуальные — after-stage-13.backup на rb5009 (снят 2026-12-15 16:33,
-                       с MAC на ether8; без статических записей DNS этапа 14 — они
-                       возвращаются командой scripts/dns.py apply --only router) и flash/after-stage-12.backup на crs310 (свитч
-                       с этапа 12 не менялся); у свитча постоянное хранилище — каталог
-                       flash/. Копии на pc в secrets/ (вне git) —
-                       rb5009-after-stage-13.backup и crs310-after-stage-12.backup. Там же
-                       after-stage-12 роутера — без MAC, с ним интернета не будет. Там же
-                       и на устройствах лежат прежние — before-stage-12 (оба), before-stage-07
-                       (rb5009), before-stage-08 (crs310) — в них ещё есть setup-сеть
+    routeros_full_now: актуальные — after-stage-15.backup на rb5009 (снят 2026-12-16 09:14;
+                       в нём записи DNS этапа 14, WireGuard и приватный ключ wg-home) и
+                       flash/after-stage-15.backup на crs310 (снят тогда же); у свитча
+                       постоянное хранилище — каталог flash/. Копии на pc в secrets/ (вне
+                       git) — rb5009-after-stage-15.backup и crs310-after-stage-15.backup.
+                       Восстановление роутера из более раннего бэкапа или его сброс меняют
+                       ключ wg-home — профили клиентов выдаются заново (runbooks/vpn.md).
+                       Прежние — на устройствах и в secrets/ — before-stage-15 и
+                       after-stage-13 роутера (без WireGuard; after-stage-13 ещё и без
+                       записей DNS — они возвращаются командой scripts/dns.py apply --only
+                       router), after-stage-12 свитча; after-stage-12 роутера — без MAC, с ним
+                       интернета не будет; before-stage-12 (оба), before-stage-07 (rb5009),
+                       before-stage-08 (crs310) — в них ещё есть setup-сеть
+    wireguard_client_keys: только на pc, в secrets/wireguard/ (вне git) — по файлу на клиента;
+                       в бэкапах роутера их нет. Потерян файл — scripts/vpn.py apply создаст
+                       новый ключ, и профиль этому клиенту выдаётся заново
     proxmox_guests: vzdump на локальный SSD ninkear-m7   # решение владельца; внешнего диска нет
     proxmox_guests_now: задание vzdump уже есть (снято с сервера 2026-12-15) — заведено
                         для тестовой VM Home Assistant и исчезнет вместе с ней — VM 100, ежедневно
