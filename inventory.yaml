@@ -33,10 +33,12 @@
 # Qingping (четыре из пяти, devices.air-monitor-*): шлют данные в брокер MQTT, в Home
 # Assistant их разбирает сторонняя интеграция из Marketplace. С этапа 21 на сервере —
 # контейнер wireproxy: HTTP- и SOCKS5-прокси в NordVPN для MAIN и VPN; через него ходит
-# и основной ПК, своего wireproxy на нём больше нет.
+# и основной ПК, своего wireproxy на нём больше нет. С этапа 22 основной ПК будят кнопка
+# Wake on LAN в Home Assistant и скрипт wake-pc на rb5009 (services.wake-on-lan); само
+# пробуждение не проверялось — этап закрыт так решением владельца.
 
 updated: 2026-12-17
-state: целевой план; применены этапы 3–21 (стартовая конфигурация RB5009 и CRS310,
+state: целевой план; применены этапы 3–22 (стартовая конфигурация RB5009 и CRS310,
        SSH по ключам, scripts/snapshot.sh; на RB5009 — VLAN, шлюзы, DHCP, NTP, PoE по портам,
        firewall, NAT и сервисы управления; на CRS310 — VLAN, trunk, адрес в MAIN, сервисы
        управления; основной ПК — в MAIN; сервер Proxmox — в MAIN, bridge VLAN-aware; VM
@@ -45,7 +47,8 @@ state: целевой план; применены этапы 3–21 (старт
        reverse proxy с wildcard-сертификатом; Home Assistant; SLZB-MR5U с Zigbee2MQTT
        и брокером MQTT; Thread border router и Matter Server; датчики Qingping в брокере
        MQTT и Home Assistant — четыре из пяти; прокси в NordVPN на сервере, основной ПК
-       ходит через него)
+       ходит через него; Wake-on-LAN для ПК — кнопка в Home Assistant и скрипт на роутере,
+       без проверки пробуждения)
 
 wan:
   type: dhcp
@@ -607,7 +610,19 @@ devices:
 
   pc:
     model: самосборный, материнская плата Gigabyte Z790 A PRO X WIFI7   # снято с ПК, 2026-12-15
-    nic: enp4s0, Realtek RTL8126 5GbE (встроенная)   # снято с ПК, 2026-12-15
+    nic: enp4s0, Realtek RTL8126 5GbE (встроенная)   # снято с ПК, 2026-12-15; драйвер ядра
+                              # r8169, прошивка rtl8126a-2 (2026-12-17)
+    gpu: NVIDIA GeForce RTX 4070 SUPER, драйвер nvidia-open 620.70.06, ядро 6.18.63   # снято
+                              # с ПК 2026-12-17
+    bios: F8 от 2026-06-12    # /sys/class/dmi/id, 2026-12-17
+    session: LightDM без автовхода, дальше i3 на X11; экран запирает xss-lock (coollock) —
+             в том числе при уходе в сон. Снято с ПК 2026-12-17
+    sleep: S3 (mem_sleep deep), команда — systemctl suspend; сам ПК не засыпает
+           (logind IdleAction=ignore); службы nvidia-suspend и nvidia-resume включены. Сон
+           с этой системой уже работал — последний раз 2026-12-16 00:08–08:54 (журнал ядра);
+           чем его тогда разбудили, не записано. Снято с ПК 2026-12-17
+    boot: две системы — Manjaro (первая в порядке загрузки UEFI) и Windows; меню GRUB 5 с,
+          GRUB_DEFAULT=saved — сам загружается последний выбранный пункт. Снято с ПК 2026-12-17
     role: основной компьютер (на нём Sunshine); рабочий компьютер владельца
     os: Manjaro Linux         # из окружения Claude Code, 2026-12-15
     claude_code: true         # на нём запускается Claude Code, с него идёт SSH-доступ к
@@ -658,7 +673,17 @@ devices:
                   напрямую не отвечают по TCP 80/443, ping проходит; через local_proxy и на
                   других зеркалах (mirror.datacenter.by, ftp.gwdg.de) всё работает. Причина не
                   выяснена; было ли так до переезда ПК в стенд — неизвестно (2026-12-15)
-    wake_on_lan: нужен        # будить из отъезда (requirements, U18)
+    wake_on_lan: нужен        # будить из отъезда (requirements, U18). Снято с ПК 2026-12-17
+                              # до этапа 22: в профиле NetworkManager «Wired connection 1»
+                              # уже стоит 802-3-ethernet.wake-on-lan=magic, у карты
+                              # power/wakeup=enabled, её порт PCIe (RP03) в /proc/acpi/wakeup —
+                              # enabled; вывод ethtool (нужен root) и настройки BIOS не
+                              # смотрел. Чем будить — services.wake-on-lan. Просыпается ли из
+                              # сна и включается ли выключенный — не проверялось: этап 22
+                              # закрыт 2026-12-17 без шагов 4–6 гайда решением владельца
+                              # (decisions). На 14:12 ПК после гайда не засыпал и не
+                              # выключался (/sys/power/suspend_stats/success = 0, загрузка
+                              # та же, с 08:49, линк crs310/ether3 не падал)
     mac: 10:ff:e0:2e:11:d9    # enp4s0; снято с ПК, 2026-12-15
     ip: 10.77.10.50           # аренда на rb5009 закреплена на этапе 8; получен 2026-12-15.
                               # В аренде пришли NTP (10.77.10.1) и домен home.xionix.xyz
@@ -1239,6 +1264,57 @@ services:
                       rb5009 и crs310 (443, TLS 1.2, ECDHE-RSA-AES256-GCM-SHA384) отвечают 200
   sunshine:
     host: pc
+    status: установлен и работает до этапа 22 (ставил владелец) — пакет sunshine
+            2026.914.233613-3, служба пользователя app-dev.lizardbyte.app.Sunshine (включена) —
+            стартует с входом в сеанс; пока в LightDM никто не вошёл, Sunshine не запущен
+            (автовхода нет, devices.pc.session). Снято с ПК 2026-12-17 13:30
+    config: ~/.config/sunshine/sunshine.conf — capture x11, encoder nvenc (H.264, HEVC, AV1),
+            output_name DP-4; остальное по умолчанию, в том числе порты и доступ к веб-интерфейсу
+            только из частных сетей (адреса VPN к ним относятся). В репозитории не лежит
+    apps: [Desktop, Low Res Desktop, Steam Big Picture]   # apps.json, 2026-12-17
+    ports: {https: 47984/tcp, http: 47989/tcp, web: 47990/tcp, rtsp: 48010/tcp,
+            video: 47998/udp, control: 47999/udp, audio: 48000/udp}   # по умолчанию; TCP
+                             # слушаются на всех адресах (ss, 2026-12-17), UDP открываются на
+                             # время потока. Firewall на ПК нет (devices.pc.firewall)
+    address: pc.home.xionix.xyz   # так ПК добавляется в Moonlight: обнаружение (mDNS) через
+                             # VPN не работает. С самого ПК по имени: 47989 — 200, веб 47990 —
+                             # 401 без пароля (2026-12-17)
+    web: https://pc.home.xionix.xyz:47990/   # сертификат самоподписанный; логин и пароль —
+                             # у владельца. Здесь вводится PIN при привязке клиента
+    clients: [xio-mbp, xio-iph]   # привязанные клиенты Moonlight (sunshine_state.json,
+                             # имена). xio-iph привязан 2026-12-17 на шаге 3 гайда этапа 22;
+                             # поток с него шёл 14:02:13–14:03:13 (DP-4 2560x1440, HEVC, 15
+                             # Мбит/с) — из домашней сети: туннель WireGuard телефона в это
+                             # время не обновлялся (последний handshake 13:58). Через VPN
+                             # и из мобильной сети Sunshine не проверялся (decisions, этап 22)
+  # Wake-on-LAN для основного ПК (docs/design.md, «VPN»; requirements, U18). Гайд —
+  # guides/22-wake-on-lan-sunshine.md, порядок работы — runbooks/pc-remote.md.
+  wake-on-lan:
+    target: pc               # MAC — devices.pc.mac
+    status: заведено 2026-12-17 (этап 22, шаги 1–3 гайда) — скрипт на роутере (13:54, есть
+            в выгрузке), кнопка в Home Assistant (со слов владельца, снаружи не видно), привязка
+            телефона в Moonlight. Этап закрыт в тот же день решением владельца без шагов 4–6 —
+            сон и выключение ПК не проводились, пробуждение пакетом не проверено
+            (devices.pc.wake_on_lan, decisions)
+    home_assistant:          # основной способ
+      integration: Wake on LAN (встроенная, настраивается в интерфейсе), даёт кнопку
+      broadcast_address: 10.77.10.255   # широковещательный адрес MAIN. Без него пакет ушёл
+                             # бы на 255.255.255.255 через основной интерфейс Home Assistant —
+                             # в IOT, мимо ПК
+      port: 9/udp            # по умолчанию
+    router_script:           # запасной способ, не зависит от сервера Proxmox
+      host: rb5009
+      name: wake-pc          # /system/script; /tool/wol interface=vlan10-main — кадр Ethernet
+                             # типа 0x0842 на широковещательный MAC в MAIN (документация 7.25).
+                             # Заведён 2026-12-17 13:54, права read,write,test, владелец admin;
+                             # каждый запуск пишет в журнал «wake-pc: magic packet sent to pc».
+                             # Запускался трижды: в 13:54 по SSH с pc и в 13:58:36 и 13:58:40
+                             # из WebFig с телефона (вход admin с 10.77.99.11; телефон при
+                             # этом был в домашнем Wi-Fi, VPN — поверх него). run-count при
+                             # этом остался 0, last-started пуст (снято 14:05) — счётчику
+                             # не верить, смотреть журнал
+      run_from: WebFig или WinBox под admin — System → Scripts → Run Script; из терминала —
+                /system/script/run wake-pc
   backups:
     proxmox_host: devices/ninkear-m7/ в git, через scripts/snapshot.sh — etc/network/interfaces,
                   etc/hosts, конфиги гостей etc/pve/qemu-server и etc/pve/lxc, pveversion;

@@ -185,6 +185,10 @@ set enabled=yes
 /system ntp client servers
 add address=time.cloudflare.com
 add address=pool.ntp.org
+/system script
+add comment="Wake-on-LAN: pc" dont-require-permissions=no name=wake-pc owner=\
+    admin policy=read,write,test source="/tool/wol interface=vlan10-main mac=1\
+    0:FF:E0:2E:11:D9; :log info \"wake-pc: magic packet sent to pc\""
 /tool bandwidth-server
 set enabled=no
 /tool mac-server
