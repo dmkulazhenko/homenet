@@ -135,8 +135,8 @@ ssh rb5009 "/ip/dhcp-server/lease/remove [find comment=$name]; /ip/firewall/conn
 
 ## Zigbee-устройство
 
-Привязка на живом устройстве ещё не проверялась. Подписи Zigbee2MQTT и Home Assistant — по
-документации (не проверено), важен смысл.
+Так привязан датчик присутствия Bacchus (ниже). Подписи Zigbee2MQTT — английские, по
+интерфейсу 2.14.4; подписи Home Assistant не проверены, важен смысл.
 
 Сеть Zigbee ведёт Zigbee2MQTT — приложение в Home Assistant, радио — SLZB (`inventory.yaml`,
 `services.zigbee`). Приложение, интеграция MQTT и пользователи брокера уже настроены;
@@ -160,6 +160,17 @@ ssh rb5009 "/ip/dhcp-server/lease/remove [find comment=$name]; /ip/firewall/conn
    Thread.
 5. Скажите Claude: что за устройство и вернулось ли оно само — он запишет его
    в `inventory.yaml` (`services.zigbee.devices`).
+
+**Датчик присутствия Bacchus Presence Sensor v2** (радар LD2410,
+`github.com/Bacchus777/Presence-Sensor-v2`). Питание 5 В, не 12. Zigbee2MQTT 2.14.4 знает
+модели `Presence_Sensor_v2.6` и `Presence_Sensor_v2` сам: внешний конвертер из репозитория
+автора не нужен, **Enable external JS** остаётся выключенным. Сеть датчик ищет сам при
+включении. Сброс по исходникам прошивки (не проверено): кнопка на плате 5 секунд либо три
+включения подряд по 3 секунды. Для автоматизаций — `occupancy_1` и `illuminance`; выходы
+`day_output_2` и `night_output_3` — для прямой привязки ламп мимо Home Assistant. Если
+устройство пришло с пометкой **Unsupported** и моделью `Presence_Sensor_v2.5` — нужен
+конвертер `converters/presence.sensor.v2.5.js` из того же репозитория (в библиотеке
+Zigbee2MQTT 2.14.4 загружается; на датчике не проверено).
 
 В **Settings → Devices & services** под Discovered может стоять **SMLIGHT SLZB** — не
 добавляйте: обновление радио, запущенное из Home Assistant, на SLZB-OS 3.4.x стирает сеть

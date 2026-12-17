@@ -289,7 +289,8 @@ devices:
   slzb-mr5u:
     model: SMLIGHT SLZB-MR5U
     role: Zigbee-координатор (радио 1) и Thread border router (радио 2)
-    status: в работе; устройств Zigbee и Thread в сети ещё нет
+    status: в работе; в сети Zigbee один датчик (services.zigbee.devices), устройств Thread
+            ещё нет
     hardware: два радио EFR32MG24, ESP32-S3, Ethernet 10/100, PoE 802.3af, USB-C. Кнопку на
               корпусе не нажимать — короткое нажатие переводит в режим USB, устройство
               пропадает из сети
@@ -629,7 +630,11 @@ services:
     software: Zigbee2MQTT — приложение в Home Assistant, адаптер ember, 115200; с Home
               Assistant связан через services.mqtt-broker (пользователь zigbee2mqtt)
     channel: 20              # между каналами Wi-Fi 6 и 11
-    devices: нет             # ни одно устройство ещё не привязано
+    devices:
+      - name: mmwave-test    # временное имя; будет переименован
+        model: Bacchus Presence Sensor v2 (радар LD2410, питание 5 В) — датчик присутствия
+               и освещённости; Zigbee2MQTT поддерживает его сам, без внешнего конвертера
+        # комната, IEEE-адрес, прошивка, тип (Router или EndDevice) — неизвестно
   thread-border-router:
     host: slzb-mr5u          # радио 2, border router на самом устройстве
     mode: Thread+OTBR running on device (beta)   # название режима в SLZB-OS 3.4.x
