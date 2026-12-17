@@ -1,103 +1,42 @@
-# inventory.yaml — факты о домашней сети.
-# Единственное место, где задаются адреса и порты (см. CLAUDE.md).
-#
-# Обозначения:
-#   TODO — факт неизвестен: снять с устройства или узнать у владельца.
-#   TBD  — значение ещё не выбрано.
-#
-# Источники на 2026-12-15: слова владельца (docs/requirements.md и ответы 2026-12-15) и
-# утверждённый дизайн (docs/design.md, причины — docs/decisions.md).
-#
-# ВАЖНО: адреса, VLAN и режимы портов ниже — целевой план. Применено пока только то, что
-# сделано на этапах 3–14: RB5009 и CRS310 обновлены и с этапа 13 работают напрямую на
-# провайдера (старый роутер выведен) — RB5009: WAN на ether8 с кабелем провайдера и белым IP
-# (на порту MAC WAN-порта старого роутера, wan.mac), bridge с VLAN filtering на ether1–ether7, шлюзы
-# и DHCP MAIN и IOT, NTP, PoE по портам, firewall и NAT по дизайну, сервисы управления
-# (этап 7); CRS310: bridge с VLAN filtering на всех десяти портах, trunk к роутеру, адрес
-# управления арендой в MAIN, сервисы управления (этап 8); на обоих — вход по SSH-ключам
-# и пользователь только для чтения; сервер Proxmox включён в crs310/ether2, хост — в MAIN
-# с адресом по аренде, bridge VLAN-aware (этап 9); на сервере — VM контроллера UniFi
-# (этап 10); первая точка Wi-Fi (ap1) в rb5009/ether2 раздаёт сети GS и GS-IoT (этап 11).
-# Временная setup-сеть (192.168.77.0/24, порты rb5009/ether7 и crs310/ether8) разобрана на
-# этапе 12: на устройствах её нет, оба порта — MAIN. Выгрузки — devices/rb5009/,
-# devices/crs310/, devices/ninkear-m7/, обновляются scripts/snapshot.sh. Точки ap2–ap4
-# и остальное ещё не подключены.
-# Имена интерфейсов сверены с выгрузками 2026-12-15. С этапа 14 работают внутренние имена:
-# записи в Cloudflare и статические записи на rb5009 по dns.records, ведёт scripts/dns.py.
-# С этапа 15 на rb5009 работает сервер WireGuard (клиентов ведёт scripts/vpn.py), с этапа 16
-# на сервере — контейнер reverse proxy (Caddy) с сертификатом на внутреннюю зону, с этапа 17 —
-# VM Home Assistant (IOT и MAIN), открывается по имени ha; тестовой VM 100 больше нет.
-# С этапа 18 в IOT — SLZB-MR5U (Zigbee, Zigbee2MQTT) и контейнер брокера MQTT; с этапа 19
-# радио 2 в SLZB — Thread border router, он объявляет в IOT префикс IPv6 (services.
-# thread-border-router), в Home Assistant — Matter Server. С этапа 20 в IOT — датчики воздуха
-# Qingping (четыре из пяти, devices.air-monitor-*): шлют данные в брокер MQTT, в Home
-# Assistant их разбирает сторонняя интеграция из Marketplace. С этапа 21 на сервере —
-# контейнер wireproxy: HTTP- и SOCKS5-прокси в NordVPN для MAIN и VPN; через него ходит
-# и основной ПК, своего wireproxy на нём больше нет. С этапа 22 основной ПК будят кнопка
-# Wake on LAN в Home Assistant и скрипт wake-pc на rb5009 (services.wake-on-lan); само
-# пробуждение не проверялось — этап закрыт так решением владельца. С этапа 23 все гости
-# сервера бэкапятся vzdump по расписанию, полные бэкапы RouterOS снимает scripts/full-backup.sh,
-# журнал rb5009 пишется и на диск; сеть сверена с требованиями (таблица — в гайде этапа 23).
+# inventory.yaml — факты о домашней сети: как есть сейчас.
+# Единственное место, где задаются адреса и порты (CLAUDE.md). Логика и причины —
+# docs/design.md и docs/decisions.md; история «когда и как применялось» — в git.
+# TODO — факт неизвестен; TBD — значение ещё не выбрано.
+# Ключи читают скрипты (scripts/, services/) — переименовывать только вместе с ними.
 
 updated: 2026-12-17
-state: целевой план; применены этапы 3–23 (стартовая конфигурация RB5009 и CRS310,
-       SSH по ключам, scripts/snapshot.sh; на RB5009 — VLAN, шлюзы, DHCP, NTP, PoE по портам,
-       firewall, NAT и сервисы управления; на CRS310 — VLAN, trunk, адрес в MAIN, сервисы
-       управления; основной ПК — в MAIN; сервер Proxmox — в MAIN, bridge VLAN-aware; VM
-       контроллера UniFi; первая точка Wi-Fi, сети GS и GS-IoT; setup-сеть разобрана;
-       кабель провайдера — в RB5009, старый роутер выведен; внутренние имена; WireGuard;
-       reverse proxy с wildcard-сертификатом; Home Assistant; SLZB-MR5U с Zigbee2MQTT
-       и брокером MQTT; Thread border router и Matter Server; датчики Qingping в брокере
-       MQTT и Home Assistant — четыре из пяти; прокси в NordVPN на сервере, основной ПК
-       ходит через него; Wake-on-LAN для ПК — кнопка в Home Assistant и скрипт на роутере,
-       без проверки пробуждения; бэкапы гостей по расписанию, полные бэкапы RouterOS,
-       приёмка по требованиям)
 
 wan:
   type: dhcp
-  ipv6: false                # только IPv4 (requirements, U4)
-  mac_binding: true          # провайдер выдаёт адрес только MAC-адресу WAN старого роутера.
-                             # Requirements, U24 (исправлен 2026-12-15 по итогам этапа 13):
-                             # 2026-12-15 родному MAC rb5009/ether8 адрес не выдавался больше
-                             # восьми минут, клонированному — за 4 секунды. К MAC привязка
-                             # или к client-id (01 + MAC) — не выяснялось
-  mac: E0:D3:62:A7:01:F9     # MAC, который видит провайдер: WAN-порт old-router, с этапа 13
-                             # задан на rb5009/ether8 (родной — 38:32:7A:55:A6:CC). Решение
-                             # владельца 2026-12-15 — оставить (decisions). Старый роутер
-                             # WAN-портом к провайдеру одновременно не подключать
-  lease:                     # аренда провайдера, снято с rb5009 2026-12-15
+  ipv6: false
+  mac_binding: true          # провайдер выдаёт адрес только MAC из wan.mac (к MAC или
+                             # к client-id — не выяснялось); родному MAC порта адрес не выдаётся
+  mac: E0:D3:62:A7:01:F9     # MAC WAN-порта old-router, задан на rb5009/ether8 (родной —
+                             # 38:32:7A:55:A6:CC). Старый роутер WAN-портом к провайдеру
+                             # одновременно с rb5009 не подключать
+  lease:
     address: 217.21.60.238/18
-    gateway: 217.21.60.254   # он же сервер DHCP; MAC 00:00:5E:00:01:6B (виртуальный, VRRP)
+    gateway: 217.21.60.254
     dns: [37.17.118.152, 37.17.118.136]   # не используются (use-peer-dns=no)
     time: 30m
-  link: 100 Мбит/с           # rb5009/ether8 ↔ провайдер, 2026-12-15: порт провайдера
-                             # объявляет только 10/100 — тариф «до 1 Гбит/с» через него
-                             # недостижим
-  public_ip: 217.21.60.238   # белый, статический, выдаётся по DHCP (requirements, U9).
-                             # Репозиторий приватный, адрес не скрывается (requirements, U40).
-                             # Проверено 2026-12-15 до и после переключения: этот адрес
-                             # показывает внешний сервис с pc напрямую и /ip/cloud на rb5009
-  speed: до 1 Гбит/с         # requirements, U28; на деле упирается в wan.link
-  speed_measured: 76–91 Мбит/с вниз, 95–96 вверх   # speedtest-cli с pc напрямую, 2026-12-15:
-                             # 91/96 через старый роутер, 76/95 после переключения; у pc
-                             # линк тоже 100 Мбит/с
-  exposure: снаружи закрыты 21, 22, 23, 2000, 8291, 8728, 8729 и 32123/tcp, на запросы HTTP
-            и HTTPS ответа нет — с pc через local_proxy, 2026-12-15 после переключения;
-            53/tcp и UDP так не проверяются
-  upstream: Ethernet от провайдера напрямую, без роутера или ONT провайдера   # владелец, 2026-12-15
-  holder_now: rb5009         # с 2026-12-15 16:20 кабель провайдера в rb5009/ether8, белый IP
-                             # на нём (этап 13). До этого RB5009 стоял за старым роутером:
-                             # ether8 в его LAN, адрес 192.168.0.109
-  now:                       # целевое состояние до GPON-стика
+  link: 100 Мбит/с           # порт провайдера объявляет только 10/100
+  public_ip: 217.21.60.238   # белый, статический, выдаётся по DHCP; репозиторий приватный
+  speed: до 1 Гбит/с         # тариф; на деле упирается в wan.link
+  speed_measured: 76–91 Мбит/с вниз, 95–96 вверх   # 2026-12-15
+  exposure: сканом снаружи (через выход NordVPN) закрыты TCP 21, 22, 23, 2000, 8291, 8728, 8729
+            и 32123, HTTP и HTTPS не отвечают; 53/tcp и UDP так не проверяются
+  upstream: Ethernet от провайдера напрямую, без роутера или ONT провайдера
+  now:
     device: rb5009
-    port: ether8             # requirements, U25; вне bridge
+    port: ether8             # вне bridge
   future:
     device: rb5009
-    port: sfp-sfpplus1       # GPON-стик ODI от провайдера
+    port: sfp-sfpplus1       # GPON-стик ODI от провайдера (docs/plan.md, этап 25)
 
 addressing:
   supernet: 10.77.0.0/16     # всё домашнее; третий октет = VLAN ID
-  method: dhcp-reservation   # адрес каждого устройства закрепляется арендой DHCP на rb5009
+  method: dhcp-reservation   # адрес каждого устройства закрепляется арендой DHCP на rb5009;
+                             # комментарий аренды — имя устройства или сервиса из этого файла
   exceptions:
     - rb5009 — сам сервер DHCP, адреса заданы на нём
     - home-assistant, интерфейс MAIN — статика без шлюза (иначе два маршрута по умолчанию)
@@ -109,10 +48,9 @@ vlans:
     subnet: 10.77.10.0/24
     gateway: 10.77.10.1
     dhcp_pool: 10.77.10.100-10.77.10.199
-    dhcp_lease: 1d           # выбрано на этапе 6 (decisions): аренда переживает перезагрузку роутера
-    interface: vlan10-main   # VLAN-интерфейс на bridge rb5009; пул и DHCP-сервер — main.
-                             # Применено на этапе 6, снято с устройства 2026-12-15
-    interface_list: MAIN     # список интерфейсов на rb5009 для правил firewall (этап 7)
+    dhcp_lease: 1d
+    interface: vlan10-main   # VLAN-интерфейс на bridge rb5009; пул и DHCP-сервер — main
+    interface_list: MAIN
     dns: 10.77.10.1
     ntp: 10.77.10.1
     domain: home.xionix.xyz
@@ -130,23 +68,18 @@ vlans:
     subnet: 10.77.20.0/24
     gateway: 10.77.20.1
     dhcp_pool: 10.77.20.200-10.77.20.249
-    dhcp_lease: 1h           # выбрано на этапе 6 (decisions): устройство из динамического пула
-                             # переходит на закреплённый адрес за полчаса, без перезагрузки
-    interface: vlan20-iot    # VLAN-интерфейс на bridge rb5009; пул и DHCP-сервер — iot.
-                             # Применено на этапе 6, снято с устройства 2026-12-15
-    interface_list: IOT      # список интерфейсов на rb5009 для правил firewall (этап 7)
+    dhcp_lease: 1h
+    interface: vlan20-iot    # пул и DHCP-сервер — iot
+    interface_list: IOT
     dns: 10.77.20.1
     ntp: 10.77.20.1
     domain: home.xionix.xyz
     purpose: устройства умного дома; интернет закрыт по умолчанию, разрешается поимённо
-    internet_list: iot-internet   # список адресов на роутере; заполняется из аренд DHCP.
-                                  # Кому интернет разрешён — поле `internet: true` у устройства.
-                                  # Правило применено на этапе 7. Отметка address-lists на
-                                  # выданной аренде действует сразу, без повторного обращения
-                                  # клиента (проверено 2026-12-15). Адрес стоит в списке,
-                                  # только пока аренда bound: 2026-12-17 14:16 в нём
-                                  # 10.77.20.10 и .11, датчиков нет — они не в сети
-    ranges:                  # диапазоны — соглашение для читаемости; доступ решает список
+    internet_list: iot-internet   # список адресов на роутере, заполняется из аренд DHCP
+                                  # (address-lists у аренды); кому интернет разрешён — поле
+                                  # `internet: true` у устройства. Адрес в списке, только
+                                  # пока аренда bound
+    ranges:                  # соглашение для читаемости; доступ решает список
       "1": роутер
       "2-9": резерв
       "10-29": хабы (Home Assistant, SLZB, брокер MQTT)
@@ -155,80 +88,43 @@ vlans:
       "200-249": динамический пул — новые устройства, без интернета
       "250-254": резерв
 
-# Применено на этапе 11 (guides/11-wifi-first-aps.md), 2026-12-15: обе сети созданы
-# в контроллере и раздаются точкой ap1; настройки сетей — таблица в шаге 6 гайда (названия
-# Network 11) и docs/design.md, «Wi-Fi». Клиент GS получает адрес из пула MAIN, клиент GS-IoT —
-# из динамического пула IOT (аренды на rb5009, 2026-12-15).
-wifi:                        # requirements, U19, U29
-  country: BY                # Беларусь — страна для настроек радио (requirements, U39);
-                             # в контроллере — Settings → WiFi → Channel Plan → Country/Region
-  radio: профиль Conservative (по умолчанию) — 2,4 ГГц 20 МГц, 5 ГГц 40 МГц; на 2,4 ГГц
-         разрешены каналы 1, 6, 11; на 5 ГГц без DFS в Беларуси — только 36–48; DFS выключен;
-         канал и мощность — Auto (на экране владельца 2026-12-15 — каналы 11 и 36)
+wifi:
+  country: BY
+  radio: профиль Conservative — 2,4 ГГц 20 МГц (каналы 1, 6, 11), 5 ГГц 40 МГц (без DFS
+         в Беларуси только 36–48); DFS выключен; канал и мощность — Auto
   passwords: у владельца, вне git
   main:
-    ssid: GS                 # владелец, 2026-12-15
-    vlan: MAIN               # в UniFi — нетегированная сеть Default (в списке сетей Wi-Fi —
-                             # Native Network, метка «VLAN 1»); в VLAN кладёт порт роутера
+    ssid: GS
+    vlan: MAIN               # в UniFi — нетегированная сеть Default; в VLAN кладёт порт роутера
     bands: [2.4GHz, 5GHz]
     security: WPA2/WPA3
   iot:
-    ssid: GS-IoT             # владелец, 2026-12-15
-    vlan: IOT                # в UniFi — сеть IOT с VLAN ID из vlans.IOT.id, Third-party
-                             # Gateway; DHCP Guarding у неё выключен (decisions, этап 11)
+    ssid: GS-IoT
+    vlan: IOT                # в UniFi — сеть IOT с VLAN ID, Third-party Gateway, DHCP
+                             # Guarding выключен
     bands: [2.4GHz]
     security: WPA2
 
 dns:
   owned_domain: xionix.xyz
   public_dns_hosting: Cloudflare
-  nameservers: [connie.ns.cloudflare.com, earl.ns.cloudflare.com]   # серверы зоны xionix.xyz
-                             # (dig NS, 2026-12-15); отрицательный ответ кэшируется 1800 с (SOA)
-  zone_before_stage_14: на 2026-12-15 16:45 в зоне нет ни home.xionix.xyz с поддоменами, ни
-                        vpn-home.xionix.xyz, ни wildcard верхнего уровня — серверы зоны
-                        отвечают NXDOMAIN. Тариф Cloudflare неизвестен
-  applied: этап 14, 2026-12-15 — в 17:25 владелец создал девять записей в Cloudflare (импортом;
-           серые адреса и звёздочку Cloudflare принял) и две статические на rb5009; в 17:50
-           scripts/dns.py apply добавил на rb5009 ещё десять. При закрытии этапа (17:58)
-           scripts/dns.py check — всё сходится у серверов зоны, 1.1.1.1, 9.9.9.9 и роутера;
-           на rb5009 двенадцать статических записей. Короткие имена через домен поиска
-           работают (getent hosts router на pc). Без интернета имена не проверялись
-  private_answers: 1.1.1.1, 9.9.9.9, 8.8.8.8 и роутер отдают ответы с серыми адресами без
-                   фильтрации — проверено 2026-12-15 с pc на имени 10-77-10-24.nip.io
-  tool: scripts/dns.py       # check — сверка (без секретов), plan и apply — приведение роутера
-                             # и Cloudflare к records; порядок работы — runbooks/dns.md
-  static_ttl: 5m             # TTL статических записей на роутере; как у Cloudflare при TTL Auto
-  cloudflare_token: secrets/cloudflare-dns-token   # вне git; токен «Edit zone DNS» на зону
-                             # owned_domain, ограничен адресом wan.public_ip. Нужен только
-                             # plan и apply; это не токен reverse-proxy (этап 16) — у того свой.
-                             # Создан владельцем 2026-12-15, файл есть, права 600; как он
-                             # настроен в Cloudflare — со слов владельца (гайд этапа 14)
+  nameservers: [connie.ns.cloudflare.com, earl.ns.cloudflare.com]
+  tool: scripts/dns.py       # порядок работы — runbooks/dns.md
+  static_ttl: 5m             # TTL статических записей на роутере
+  cloudflare_token: secrets/cloudflare-dns-token   # токен «Edit zone DNS», ограничен адресом
+                             # wan.public_ip; нужен plan и apply. У reverse-proxy токен свой
   internal_zone: home.xionix.xyz
-  resolver: rb5009           # DNS для MAIN, IOT и клиентов VPN; пересылает наружу, без фильтрации
+  resolver: rb5009           # DNS для MAIN, IOT и VPN; пересылает наружу, без фильтрации
   upstream: [1.1.1.1, 9.9.9.9]
-  mode: публичные записи в Cloudflare с серыми адресами (DNS only, без проксирования)
+  mode: публичные записи в Cloudflare с серыми адресами (DNS only); публичные резолверы
+        отдают такие ответы без фильтрации
   certificate: "*.home.xionix.xyz"   # Let's Encrypt, DNS-01 через Cloudflare; на reverse-proxy
-  # Источник правды для DNS: scripts/dns.py приводит к этому списку статические записи роутера
-  # и записи зоны в Cloudflare. Руками ни там, ни там записи не правятся — правится этот
-  # список, затем scripts/dns.py plan и apply (runbooks/dns.md).
-  #   a     — адрес IPv4 или путь к нему в этом файле: адрес задаётся один раз, у устройства
-  #           или сервиса;
-  #   where — cloudflare: публичная запись A, только DNS; router: статическая запись на
-  #           роутере, чтобы имя работало и без интернета. Домашние имена живут в обоих
-  #           местах (решение владельца 2026-12-15); только в Cloudflare — то, что дома не
-  #           нужно (endpoint VPN), и запись со звёздочкой: её роутер не умеет.
-  # Веб-имена из web_names сюда не вписываются: в Cloudflare их покрывает звёздочка, а на
-  # роутере scripts/dns.py заводит каждому статическую запись с адресом звёздочки.
-  # Как называть (решение владельца 2026-12-15, decisions; правило — docs/design.md, «DNS»):
-  # по роли, а не по модели; один уровень под зоной; уточнение — через дефис после роли
-  # (switch-main, proxy-nord); то, что живёт в IOT, начинается с iot-. Имена в DNS — не
-  # идентификаторы этого файла: ключи devices (rb5009, crs310, ninkear-m7, slzb-mr5u), имена
-  # устройств в RouterOS и каталоги devices/ остаются прежними.
+  # Источник правды для DNS: scripts/dns.py приводит к records роутер и Cloudflare.
+  #   a     — адрес IPv4 или путь к нему в этом файле;
+  #   where — cloudflare: публичная запись A; router: статическая запись на роутере.
+  # Веб-имена сюда не вписываются — они в web_names. Правила именования — docs/design.md, «DNS».
   records:
-    # веб-интерфейсы через reverse-proxy: любое имя зоны, у которого нет своей записи
     "*.home.xionix.xyz":         {a: services.reverse-proxy.ip, where: [cloudflare]}
-    # брокер MQTT для IoT-устройств — контейнер mqtt-broker в IOT (с этапа 18; до него имя
-    # вело на адрес Home Assistant в IOT)
     iot-mqtt.home.xionix.xyz:    {a: services.mqtt-broker.ip, where: [cloudflare, router]}
     router.home.xionix.xyz:      {a: devices.rb5009.ip, where: [cloudflare, router]}
     switch-main.home.xionix.xyz: {a: devices.crs310.ip, where: [cloudflare, router]}
@@ -236,12 +132,8 @@ dns:
     proxy-nord.home.xionix.xyz:  {a: services.wireproxy.ip, where: [cloudflare, router]}
     pc.home.xionix.xyz:          {a: devices.pc.ip, where: [cloudflare, router]}
     iot-hub.home.xionix.xyz:     {a: devices.slzb-mr5u.ip, where: [cloudflare, router]}
-    # endpoint WireGuard, указывает на белый IP; нужен только снаружи — на роутере его нет
-    vpn-home.xionix.xyz:         {a: wan.public_ip, where: [cloudflare]}
-  web_names:                 # имя -> что открывает; обслуживает reverse-proxy. На роутере
-                             # каждому — своя статическая запись (см. выше). Сервисы —
-                             # по названию продукта; админка сетевого устройства —
-                             # <имя устройства>-ui: само имя устройства ведёт на его адрес
+    vpn-home.xionix.xyz:         {a: wan.public_ip, where: [cloudflare]}   # endpoint WireGuard
+  web_names:                 # имя -> что открывает; обслуживает reverse-proxy
     ha: home-assistant
     pve: ninkear-m7
     unifi: unifi-controller
@@ -252,74 +144,37 @@ devices:
   rb5009:
     model: MikroTik RB5009UPr+S+IN
     role: роутер, PoE для точек Wi-Fi и SLZB-MR5U
-    status: в работе, с этапа 13 — напрямую на провайдера; стартовая конфигурация (этап 3), SSH по ключам
-            (этап 5), VLAN, шлюзы, DHCP, NTP и PoE по портам (этап 6), firewall, NAT
-            и сервисы управления (этап 7), trunk к crs310 и закреплённые аренды (этап 8),
-            setup-сеть убрана, ether7 — MAIN (этап 12), кабель провайдера и MAC старого
-            роутера на ether8 (этап 13), статические записи DNS (этап 14)
-    psu: штатный, 48 В 2 А (96 Вт)   # на разъёме jack 49,2 В (снято 2026-12-15)
-    poe_budget: 76 W         # psu1-poe-out-max-power: 96 Вт блок минус 20 Вт на плату; снято
-                             # с устройства 2026-12-15. Потребители по расчёту ≈ 55 Вт
+    psu: штатный, 48 В 2 А (96 Вт)
+    poe_budget: 76 W         # 96 Вт минус 20 Вт на плату; потребители по расчёту ≈ 55 Вт
     os: RouterOS
-    firmware: 7.25.3         # RouterOS stable и RouterBOOT, обновлено 2026-12-15
+    firmware: 7.25.3         # RouterOS stable и RouterBOOT
     serial: HN20BXMKR3C
-    timezone: Europe/Minsk   # из выгрузки 2026-12-15; гайдом не задавался. По документации
-                             # RouterOS определяет пояс сам (time-zone-autodetect включён по
-                             # умолчанию) — вероятно, так он и появился
-    device_mode: home        # решение владельца — оставить (decisions); снято 2026-12-15; выключены scheduler, fetch, sniffer, email,
-                             # bandwidth-test, romon, socks, proxy, hotspot, zerotier, container
-    packages: routeros и container, оба 7.25.3   # снято 2026-12-15 (/system/package/print);
-                             # container установлен, но выключен device-mode и не используется;
-                             # на этапе 23 оставлен (удаление — перезагрузка, runbooks/updates.md)
-    logging: в память (1000 строк, заводские правила) и с этапа 23 на диск — critical, error,
-             warning и info без account и ssh; файлы log.N.txt в корне, 5 × 2000 строк,
-             переживают перезагрузку. Снято 2026-12-17 17:00. На crs310 — только в память
-    cloud: заводские настройки /ip/cloud — DDNS выключен (ddns-enabled=auto без Back To
-           Home, имя не зарегистрировано), Back To Home — revoked-and-disabled; роутер
-           обращался к облаку MikroTik при старте (update-time=yes) и видит свой внешний
-           адрес. Снято 2026-12-15
-    mac: 38:32:7A:55:A6:C5   # ether1; дальше по порядку: ether2 …:C6 — ether8 …:CC,
-                             # sfp-sfpplus1 …:CD (снято 2026-12-15). У ether8 с этапа 13
-                             # задан чужой MAC — wan.mac; родной виден как orig-mac-address
+    timezone: Europe/Minsk   # автоопределение RouterOS
+    device_mode: home        # выключены scheduler, fetch, sniffer, email, bandwidth-test,
+                             # romon, socks, proxy, hotspot, zerotier, container
+    packages: routeros и container   # container не используется (выключен device-mode)
+    logging: в память (1000 строк) и на диск — critical, error, warning, info без account
+             и ssh; файлы log.N.txt в корне, 5 × 2000 строк
+    cloud: DDNS и Back To Home выключены
+    mac: 38:32:7A:55:A6:C5   # ether1 и bridge; дальше по порядку до ether8 …:CC, SFP+ …:CD.
+                             # На ether8 задан wan.mac
     ip: 10.77.10.1
     ips: {MAIN: 10.77.10.1, IOT: 10.77.20.1, VPN: 10.77.99.1}
-    addressing: static       # сам сервер DHCP
-    bridge: bridge           # имя bridge; MAC закреплён равным MAC ether1 (admin-mac), как на
-                             # crs310 — он же MAC шлюзов MAIN и IOT. Применено на этапе 6,
-                             # ether7 добавлен на этапе 12: ether1–ether7 в bridge, VLAN
-                             # filtering включён, у всех семи портов hardware offload, IGMP
-                             # snooping выключен, RSTP (снято 2026-12-15). ether8 и SFP+ —
-                             # вне bridge
+    addressing: static
+    bridge: bridge           # ether1–ether7, VLAN filtering, hardware offload, IGMP snooping
+                             # выключен, RSTP; ether8 и SFP+ — вне bridge
     dns_name: router.home.xionix.xyz
     web_name: router-ui.home.xionix.xyz
-    # Управление, применено на этапе 7, setup-сеть убрана на этапе 12; снято с устройства
-    # 2026-12-15.
     management:
-      services: {ssh: 22/tcp, winbox: 8291/tcp, webfig: 443/tcp}   # webfig — сервис www-ssl,
-                             # только HTTPS, TLS 1.2. Выключены: telnet, ftp, www (HTTP), api,
-                             # api-ssl, reverse-proxy, REST API, bandwidth server, MAC ping
-      available_from: [10.77.10.0/24, 10.77.99.0/24]   # MAIN и VPN (с этапа 15)
-      certificate: webfig    # самоподписанный, RSA 2048, имя rb5009.home.xionix.xyz и адрес
-                             # 10.77.10.1, действует до 2036-12-12; в выгрузку не попадает.
-                             # Имя в нём — прежнее (до переименования 2026-12-15, теперь
-                             # router.home.xionix.xyz); не перевыпускался: сертификат
-                             # самоподписанный, браузер предупреждает в любом случае
-      mac_access_list: MGMT  # список интерфейсов для MAC-доступа и обнаружения соседей:
-                             # только vlan10-main. Проверено на этапе 12: с ПК в MAIN оба
-                             # сервиса отвечают (scripts/mac-probe.py), WinBox с макбука
-                             # в порту MAIN входит по MAC. Клиент /tool/mac-telnet самого
-                             # RouterOS с interface=vlan10-main не соединяется — причина
-                             # не выяснена, запасному входу не мешает
-    interface_lists: [WAN, MAIN, IOT, MGMT, VPN]   # VPN — wg-home, с этапа 15
-    connected_to: провайдер через ether8 (см. wan), с этапа 13;
-                  ether1 — trunk в crs310/ether1 (с этапа 8, линк 2,5 Гбит/с)
-    # Закреплённые аренды на сервере main: pc (10.77.10.50) и crs310 (10.77.10.2) — этап 8,
-    # ninkear-m7 (10.77.10.20) — этап 9, unifi-controller (10.77.10.22) — этап 10; комментарий
-    # аренды — имя устройства или сервиса из этого файла. Аренда находит клиента по одному MAC,
-    # какой бы client-id он ни слал: и вида 1:<MAC> (pc, crs310), и DUID (ff:…, systemd-networkd
-    # в VM контроллера) — проверено 2026-12-15.
-    # Режимы ether1–ether6 применены на этапе 6, ether7 — на этапе 12; совпадают с выгрузкой
-    # 2026-12-15. PoE: ether2–ether6 — auto-on, ether1, ether7, ether8 — off.
+      services: {ssh: 22/tcp, winbox: 8291/tcp, webfig: 443/tcp}   # webfig — www-ssl, TLS 1.2;
+                             # остальные сервисы, REST API, bandwidth server и MAC ping выключены
+      available_from: [10.77.10.0/24, 10.77.99.0/24]   # MAIN и VPN
+      certificate: webfig    # самоподписанный, до 2036-12-12, выпущен на прежнее имя
+                             # rb5009.home.xionix.xyz; в выгрузку не попадает
+      mac_access_list: MGMT  # MAC-доступ и обнаружение соседей — только vlan10-main;
+                             # проверка с pc — scripts/mac-probe.py
+    interface_lists: [WAN, MAIN, IOT, MGMT, VPN]
+    connected_to: провайдер через ether8; ether1 — trunk в crs310/ether1 (2,5 Гбит/с)
     ports:                   # vlan — VLAN без тега; tagged — VLAN с тегом
       ether1:                # 2.5G
         to: crs310/ether1
@@ -327,162 +182,82 @@ devices:
         vlan: —
         tagged: [MAIN, IOT]
         poe_out: false
-      ether2:
-        to: ap1
-        mode: hybrid
-        vlan: MAIN           # управление точкой и сеть GS
-        tagged: [IOT]        # сеть GS-IoT
-        poe_out: true
-      ether3:
-        to: ap2
-        mode: hybrid
-        vlan: MAIN
-        tagged: [IOT]
-        poe_out: true
-      ether4:
-        to: ap3
-        mode: hybrid
-        vlan: MAIN
-        tagged: [IOT]
-        poe_out: true
-      ether5:
-        to: ap4
-        mode: hybrid
-        vlan: MAIN
-        tagged: [IOT]
-        poe_out: true
-      ether6:
-        to: slzb-mr5u
-        mode: access
-        vlan: IOT
-        poe_out: true
-      ether7:
-        to: свободен
-        mode: access
-        vlan: MAIN           # в bridge с этапа 12 (до него — setup-порт); макбук в порту
-                             # получил адрес MAIN (2026-12-15)
-        poe_out: false
+      ether2: {to: ap1, mode: hybrid, vlan: MAIN, tagged: [IOT], poe_out: true}
+      ether3: {to: ap2, mode: hybrid, vlan: MAIN, tagged: [IOT], poe_out: true}
+      ether4: {to: ap3, mode: hybrid, vlan: MAIN, tagged: [IOT], poe_out: true}
+      ether5: {to: ap4, mode: hybrid, vlan: MAIN, tagged: [IOT], poe_out: true}
+      ether6: {to: slzb-mr5u, mode: access, vlan: IOT, poe_out: true}
+      ether7: {to: свободен, mode: access, vlan: MAIN, poe_out: false}
       ether8:
-        to: провайдер (WAN)  # до перехода на GPON-стик; затем порт уходит под MAIN.
-                             # Линк 100 Мбит/с, MAC порта — wan.mac (2026-12-15)
-        mode: routed         # вне bridge
+        to: провайдер (WAN)  # после перехода на GPON-стик порт уходит под MAIN
+        mode: routed
         vlan: —
         poe_out: false
       sfp-sfpplus1:
         to: свободен         # в будущем GPON-стик ODI (WAN)
-        mode: routed         # вне bridge
+        mode: routed
         vlan: —
 
   crs310:
     model: MikroTik CRS310-8G+2S+IN
     role: свитч
-    revision: r2             # снято с устройства 2026-12-15
-    status: в работе за rb5009; стартовая конфигурация (этап 4), SSH по ключам (этап 5),
-            VLAN, trunk, адрес в MAIN и сервисы управления (этап 8), setup-сеть убрана,
-            ether8 — MAIN (этап 12)
-    arch: arm                # ARM 32bit — пакет routeros-<версия>-arm.npk, не arm64, как у
-                             # rb5009 (снято 2026-12-15)
-    storage: 32 MB           # флеш; свободно 18,6 МБ при 7.25.3 (снято 2026-12-15)
-    switch_chip: Marvell-98DX226S   # switch1; l3-hw-offloading выключен (снято 2026-12-15)
-    os: RouterOS             # не SwOS: нужны SSH и текстовая выгрузка (requirements, U30);
-                             # boot-os=router-os (снято 2026-12-15)
-    firmware: 7.25.3         # RouterOS stable и RouterBOOT, обновлено 2026-12-15
+    revision: r2
+    arch: arm                # пакет routeros-<версия>-arm.npk (у rb5009 — arm64)
+    storage: 32 MB           # флеш; постоянное хранилище — каталог flash/
+    switch_chip: Marvell-98DX226S   # l3-hw-offloading выключен
+    os: RouterOS
+    firmware: 7.25.3
     serial: HN20BS6HEVP
-    timezone: Europe/Minsk   # автоопределение RouterOS (time-zone-autodetect=yes), из выгрузки
-    device_mode: basic       # заводской, не менялся; снято 2026-12-15; выключены
-                             # bandwidth-test, socks, proxy, hotspot, zerotier, container
-    mac: 38:32:7A:53:D4:46   # ether1 и bridge (admin-mac); дальше по порядку: ether2 …:47 —
-                             # ether8 …:4D, sfp-sfpplus1 …:4E, sfp-sfpplus2 …:4F (снято
-                             # 2026-12-15)
-    ip: 10.77.10.2           # аренда на rb5009 закреплена за MAC bridge; получен 2026-12-15
-    addressing: dhcp-reservation   # DHCP-клиент на VLAN-интерфейсе MAIN (vlan10-main); шлюз,
-                             # DNS и сервер NTP — из аренды (10.77.10.1), статических нет
-    bridge: bridge           # применено на этапе 8, ether8 добавлен на этапе 12; снято
-                             # 2026-12-15: VLAN filtering включён, сам bridge принимает
-                             # только тегированные кадры, у всех десяти портов hardware
-                             # offload, IGMP snooping выключен, RSTP. В VLAN 10
-                             # CPU свитча состоит (интерфейс vlan10-main), в VLAN 20 — нет.
-                             # При включении VLAN filtering линки портов не падали
-    ntp_client: true         # включён на этапе 8 (decisions); сервер 10.77.10.1 приходит из
-                             # аренды, статус synchronized (снято 2026-12-15)
+    timezone: Europe/Minsk
+    device_mode: basic       # заводской; выключены bandwidth-test, socks, proxy, hotspot,
+                             # zerotier, container
+    logging: только в память
+    mac: 38:32:7A:53:D4:46   # ether1 и bridge; дальше по порядку до ether8 …:4D, SFP+ …:4E, …:4F
+    ip: 10.77.10.2
+    addressing: dhcp-reservation   # DHCP-клиент на vlan10-main; шлюз, DNS и NTP — из аренды
+    bridge: bridge           # все десять портов, VLAN filtering, hardware offload, IGMP
+                             # snooping выключен, RSTP; CPU свитча — только в VLAN 10
+    ntp_client: true
     dns_name: switch-main.home.xionix.xyz
     web_name: switch-main-ui.home.xionix.xyz
-    # Управление, применено на этапе 8, setup-сеть убрана на этапе 12; снято с устройства
-    # 2026-12-15. Firewall на свитче нет: фильтрует роутер (decisions).
-    management:
-      services: {ssh: 22/tcp, winbox: 8291/tcp, webfig: 443/tcp}   # как на rb5009: www-ssl,
-                             # только HTTPS, TLS 1.2. Выключены: telnet, ftp, www (HTTP), api,
-                             # api-ssl, reverse-proxy, REST API, bandwidth server, MAC ping
-      available_from: [10.77.10.0/24, 10.77.99.0/24]   # MAIN и VPN (с этапа 15)
-      certificate: webfig    # самоподписанный, RSA 2048, имя crs310.home.xionix.xyz и адрес
-                             # 10.77.10.2, действует до 2036-12-12; в выгрузку не попадает.
-                             # Имя в нём — прежнее (теперь switch-main.home.xionix.xyz), как
-                             # на rb5009
-      mac_access_list: MGMT  # список интерфейсов для MAC-доступа и обнаружения соседей:
-                             # только vlan10-main; проверено на этапе 12, как на rb5009
+    management:              # как на rb5009; firewall на свитче нет — фильтрует роутер
+      services: {ssh: 22/tcp, winbox: 8291/tcp, webfig: 443/tcp}
+      available_from: [10.77.10.0/24, 10.77.99.0/24]
+      certificate: webfig    # самоподписанный, до 2036-12-12, на прежнее имя crs310.home.xionix.xyz
+      mac_access_list: MGMT  # только vlan10-main
     interface_lists: [MGMT]
-    connected_to: rb5009/ether1   # trunk, с этапа 8; линк 2,5 Гбит/с (снято 2026-12-15)
-    # Режимы портов применены на этапе 8, ether8 — на этапе 12; совпадают с выгрузкой
-    # 2026-12-15.
-    ports:                   # все медные порты 2.5G, SFP+ — 10G
-      ether1:
-        to: rb5009/ether1
-        mode: trunk
-        vlan: —
-        tagged: [MAIN, IOT]
+    connected_to: rb5009/ether1
+    ports:                   # медные — 2.5G, SFP+ — 10G
+      ether1: {to: rb5009/ether1, mode: trunk, vlan: —, tagged: [MAIN, IOT]}
       ether2:
         to: ninkear-m7
         mode: hybrid
-        vlan: MAIN           # без тега: сам Proxmox и гости в MAIN
-        tagged: [IOT]        # интерфейс Home Assistant в IOT (requirements, U2). Тег проверен
-                             # гостем на этапе 9: его MAC виден на порту в VLAN 20
-        link: 100 Мбит/с     # снято 2026-12-15 со свитча и с сервера (ядро: downshifted) —
-                             # порт и карта умеют больше; вероятно, кабель, как у pc
-      ether3:
-        to: pc
-        mode: access
-        vlan: MAIN
+        vlan: MAIN           # сам Proxmox и гости в MAIN
+        tagged: [IOT]        # Home Assistant и брокер MQTT
+        link: 100 Мбит/с     # порт и карта умеют больше; вероятно, кабель
+      ether3: {to: pc, mode: access, vlan: MAIN}
       ether4: {to: свободен, mode: access, vlan: MAIN}
       ether5: {to: свободен, mode: access, vlan: MAIN}
       ether6: {to: свободен, mode: access, vlan: MAIN}
-      ether7:
-        to: свободен
-        mode: access
-        vlan: MAIN
-      ether8:
-        to: свободен
-        mode: access
-        vlan: MAIN           # в bridge с этапа 12 (до него — setup-порт); макбук в порту
-                             # получил адрес MAIN (2026-12-15)
-      sfp-sfpplus1: {to: свободен, mode: access, vlan: MAIN}   # «остальные порты — под MAIN»
+      ether7: {to: свободен, mode: access, vlan: MAIN}
+      ether8: {to: свободен, mode: access, vlan: MAIN}
+      sfp-sfpplus1: {to: свободен, mode: access, vlan: MAIN}
       sfp-sfpplus2: {to: свободен, mode: access, vlan: MAIN}
 
-  ap1: &ap
+  ap1: &ap                   # якорь — вся запись; своё у ap2–ap4 задаётся у них явно
     model: Ubiquiti U7 Lite
     role: точка Wi-Fi
-    status: в работе с этапа 11   # включена, аренда закреплена и bound, имя хоста в аренде —
-                             # ap1 (снято с rb5009 2026-12-15); принята контроллером, раздаёт
-                             # GS и GS-IoT. Точки одинаковые, именем становится порт: первая —
-                             # в rb5009/ether2 (ap1); guides/11-wifi-first-aps.md. Якорь &ap —
-                             # вся эта запись: своё у ap2–ap4 задаётся у них явно
-    platform: UAPA693        # код модели в UniFi (sysid a693); минимальная прошивка для
-                             # приёмки 7.0.0 (static.ui.com, 2026-12-15)
-    firmware: 8.8.16         # обновлена 2026-12-15 файлом с pc (заводская была 7.2.3);
-                             # владелец, 2026-12-15. Способ — runbooks/unifi-updates.md
-    firmware_stable: 8.8.16+20189   # актуальная stable на 2026-12-15 (fw-update.ubnt.com,
-                             # выпущена 2026-12-07); файл — на fw-download.ubnt.com, 43 МБ,
-                             # SHA-256 5718b3f0…cfe915 (целиком — в гайде этапа 11). Скачивается
-                             # только через прокси, см. services.unifi-controller.geo_block
-    mac: 74:F9:2C:BE:0C:FF   # из таблицы bridge и аренды на rb5009, 2026-12-15
+    status: в работе         # точки одинаковые, именем становится порт: ap1 — rb5009/ether2
+    platform: UAPA693        # код модели в UniFi; минимальная прошивка для приёмки — 7.0.0
+    firmware: 8.8.16         # заводская была 7.2.3; обновление — runbooks/unifi-updates.md
+    mac: 74:F9:2C:BE:0C:FF
     vlan: MAIN               # управление точкой — в MAIN, без тега
     addressing: dhcp-reservation
-    power: PoE от rb5009     # до 13 Вт на точку
-    uplink: 1 Гбит/с         # порт точки 2.5GbE, порты ether2–5 роутера гигабитные
+    power: PoE от rb5009     # в расчёте бюджета — 13 Вт на точку
     ip: 10.77.10.11
     connected_to: rb5009/ether2
-    link: 1 Гбит/с           # rb5009/ether2, 2026-12-15
-    poe: 5,6 Вт              # 48,4 В, 117 мА, с двумя сетями и парой клиентов; до создания
-                             # сетей — 5,1 Вт (rb5009, 2026-12-15). В расчёте бюджета — 13 Вт
+    link: 1 Гбит/с           # порт точки 2.5GbE, порты ether2–5 роутера гигабитные
+    poe: 5,6 Вт              # с двумя сетями и парой клиентов
   ap2:
     <<: *ap
     ip: 10.77.10.12
@@ -514,250 +289,131 @@ devices:
   slzb-mr5u:
     model: SMLIGHT SLZB-MR5U
     role: Zigbee-координатор (радио 1) и Thread border router (радио 2)
-    status: в сети с 2026-12-16 15:36 (этап 18, guides/18-slzb-zigbee.md) — запитан от
-            rb5009/ether6, аренда закреплена и bound, прошивка обновлена владельцем. К радио 1
-            подключён Zigbee2MQTT (services.zigbee) — со слов владельца; Zigbee-устройств
-            в сети ещё нет. Радио 2 с 2026-12-16 (этап 19, guides/19-thread-matter.md) —
-            Thread border router на самом устройстве (services.thread-border-router)
-    hardware: два радио EFR32MG24, процессор ESP32-S3, Ethernet W5500 10/100 (линк 100 Мбит/с —
-              норма), PoE 802.3af, USB-C; кнопка на корпусе коротким нажатием переводит
-              в режим USB — устройство пропадает из сети (smlight.tech, 2026-12-16)
-    hw_revision: 174         # hw_version из /ha_info, 2026-12-16
-    firmware: SLZB-OS 3.4.8, канал release; прошивка обоих радио — 20250718; радио 1 — Zigbee
-              Coordinator (zb_type 0), радио 2 — до этапа 19 zb_type 2 (заводской режим
-              Thread), с этапа 19 zb_type 8 (border router на устройстве), прошивка радио та же.
-              Снято владельцем 2026-12-16 около 20:44 — devices/slzb-mr5u/ha_info.json. Версии
-              «было» не записаны. Border router на устройстве в 3.4.x помечен beta, в 3.5.0 — нет
-    firmware_stable: SLZB-OS 3.4.8 (файл на updates.smlight.tech от 2026-12-15, канал Release
-                     его уже предлагает); 3.5.0 — бета (v3.5.0.dev1) с новым веб-интерфейсом.
-                     Снято с pc 2026-12-16
-    update_servers: updates.smlight.tech и smlight.tech с домашнего адреса отвечают напрямую
-                    (проверено с pc 2026-12-16) — региональной блокировки, как у UniFi, нет
-    web: http://10.77.20.11/   # только HTTP, порт 80; с шага 5 гайда — под паролем (логин
-                             # admin, пароль у владельца), без него и страница, и /ha_info
-                             # отвечают 401 (с pc, 2026-12-16 18:54)
-    security: заданы владельцем 2026-12-16 на странице Security (шаг 5 гайда) — пароль
-              веб-интерфейса, пароль запасной точки доступа Wi-Fi (с его слов) и список адресов
-              для порта радио, в нём 10.77.20.10. Пароль веб-интерфейса действует (401). Список
-              на шаге 5 был пропущен — при закрытии этапа в 18:54 порты 6638 и 7638 держали
-              соединение с pc открытым; владелец включил его около 19:17, и в 19:18 оба порта
-              принимают соединение с pc (10.77.10.50) и сами закрывают его через 0,3 секунды.
-              Список действует на оба радио. С этапа 19 включён второй список — для REST
-              border router (порт 8080), в нём тоже только 10.77.20.10, с pc REST отвечает 403
-              (2026-12-16 20:44 и 21:19). Сохранение страницы Security на этапе 19 прежнюю
-              защиту не сбросило — веб без пароля отвечает 401, порт 6638 с pc закрывается за 0,1 с
-    radio_ports: {radio1: 6638/tcp, radio2: 7638/tcp}   # по умолчанию (документация SLZB-OS);
-                             # для EFR32 в ZHA тип радио EZSP, в Zigbee2MQTT адаптер ember,
-                             # скорость 115200. Порт 7638 с этапа 19 закрыт (connection
-                             # refused с pc, 2026-12-16 21:19): радио 2 занято border router
-                             # на самом устройстве и по TCP не отдаётся
-    hostname: SLZB-MR5U      # имя в аренде DHCP и в /ha_info
-    mac: 72:AF:09:BD:E2:7C   # Ethernet — из аренды и таблицы bridge на rb5009, 2026-12-16.
-                             # В /ha_info устройство называет другой адрес — 70:AF:09:BD:E2:7C
-                             # (базовый MAC ESP32); аренда закреплена за первым
+    status: в работе; устройств Zigbee и Thread в сети ещё нет
+    hardware: два радио EFR32MG24, ESP32-S3, Ethernet 10/100, PoE 802.3af, USB-C. Кнопку на
+              корпусе не нажимать — короткое нажатие переводит в режим USB, устройство
+              пропадает из сети
+    firmware: SLZB-OS 3.4.8 (release); прошивка обоих радио — 20250718. Радио 1 — Zigbee
+              Coordinator (zb_type 0), радио 2 — border router на устройстве (zb_type 8,
+              в 3.4.x помечен beta). Снимок — devices/slzb-mr5u/ha_info.json
+    update_servers: updates.smlight.tech и smlight.tech с домашнего адреса доступны напрямую
+    web: http://10.77.20.11/   # только HTTP; под паролем (логин admin), без него — 401
+    security: страница Security — пароль веб-интерфейса, пароль запасной точки Wi-Fi, список
+              адресов для порта радио и отдельный список для REST border router; в обоих
+              списках только 10.77.20.10. Чужому адресу порт радио соединение принимает
+              и сразу рвёт, REST отвечает 403. Сменится адрес Home Assistant в IOT —
+              поменять и здесь
+    radio_ports: {radio1: 6638/tcp, radio2: 7638/tcp}   # 7638 закрыт: радио 2 занято border
+                             # router. Zigbee2MQTT — адаптер ember, скорость 115200
+    hostname: SLZB-MR5U
+    mac: 72:AF:09:BD:E2:7C   # Ethernet, на нём аренда; в /ha_info устройство называет
+                             # базовый MAC ESP32 — 70:AF:09:BD:E2:7C
     ip: 10.77.20.11
-    addressing: dhcp-reservation   # аренда на rb5009: server=iot, comment=slzb-mr5u,
-                             # address-lists=iot-internet; bound, адрес в iot-internet
-                             # с 2026-12-16 15:36
+    addressing: dhcp-reservation
     dns_name: iot-hub.home.xionix.xyz
     vlan: IOT
-    internet: true           # обновление прошивок (requirements, U21)
-    power: PoE от rb5009     # 802.3af (requirements, U23)
-    link: 100 Мбит/с         # rb5009/ether6, 2026-12-16 — предел устройства
-    poe: 1,1–1,8 Вт          # 48,4 В, 24 мА без клиента радио (rb5009, 2026-12-16 16:36)
-                             # и 27 мА с подключённым Zigbee2MQTT (18:55); с border router на
-                             # радио 2 — 1,8 Вт в 20:44 и 1,3 Вт (28 мА) в 21:19; всего роутер
-                             # отдаёт 7–9 Вт из 76 (ap1 и SLZB)
+    internet: true           # обновление прошивок
+    power: PoE от rb5009
+    link: 100 Мбит/с         # предел устройства
+    poe: 1,1–1,8 Вт
     connected_to: rb5009/ether6
 
   ninkear-m7:
     model: Ninkear M7
-    cpu: AMD Ryzen 5 7430U   # владелец, 2026-12-15
+    cpu: AMD Ryzen 5 7430U
     ram: 16 GB
     disk: 512 GB SSD
-    nics: 1 × Ethernet 2.5G; Wi-Fi и Bluetooth   # Wi-Fi (wlp2s0) не используется; Bluetooth
-                             # (USB 0bda:b85b, Realtek) проброшен в VM Home Assistant
+    nics: 1 × Ethernet 2.5G; Wi-Fi и Bluetooth   # Wi-Fi не используется; Bluetooth
+                             # (USB 0bda:b85b) проброшен в VM Home Assistant
     role: сервер Proxmox (на нём Home Assistant и сервисы)
-    status: в новой сети с этапа 9 — включён в crs310/ether2, хост в MAIN
     os: Proxmox VE           # на Debian 13
-    firmware: 9.3.1          # pve-manager 9.3.1, ядро 7.0.14-32-pve; снято с сервера 2026-12-15
-    hostname: pve            # полное имя pve.home.arpa; на имени узла держатся каталоги
-                             # /etc/pve, не меняется (этап 9). Установлен 2026-11-21
-    mac: E0:51:D8:20:9E:CA   # nic0 (имя закреплено установщиком Proxmox по MAC) и vmbr0; снято
-                             # с сервера 2026-12-15
-    bridge: vmbr0            # единственный порт — nic0; с этапа 9 VLAN-aware (bridge-vids
-                             # 2-4094), адрес — DHCP на самом bridge. Гость без тега попадает
-                             # в MAIN, с тегом 20 — в IOT (проверено 2026-12-15)
-    before_stage_9: 192.168.0.111/24 статикой в старой сети, шлюз и DNS — 192.168.0.1; копии
-                    прежних файлов и rollback.sh лежали на сервере в /var/backups/stage-09/,
-                    удалены на этапе 23
-    link: 100 Мбит/с         # nic0 в crs310/ether2, 2026-12-15; см. devices.crs310.ports.ether2
-    host_key_fingerprint: SHA256:yit7K48rRr+7xlazwMZPiq+ED59piI4sPz7X0UqeoL0   # ed25519, снят
-                             # ssh-keyscan 2026-12-15, совпал с записью в ~/.ssh/known_hosts
-                             # на pc; ключ — devices/ninkear-m7/known_hosts
-    ssh: вход только по ключу (PasswordAuthentication no); у root ключи владельца с pc
-         и с макбука. Снято 2026-12-15
-    storage: local (каталог — шаблоны, ISO, бэкапы; 94 ГБ, занято 30) и local-lvm (LVM-thin —
-             диски гостей; 349 ГБ, занято 2 %). Снято 2026-12-15. На 2026-12-17 14:15 в local
-             занято 9,4 ГБ, свободно 80 (архивы тестовой VM удалены на этапе 17); local — это
-             корневой раздел сервера, переполнят его архивы — встанет сам Proxmox.
-             2026-12-17 16:13, после первых архивов всех гостей, занято 11 ГБ, свободно 79;
-             в шаблонах остался только alpine-3.24 (образ haos_ova-18.4 удалён)
-    software: ifupdown2 3.3.0-1+pmx14, isc-dhcp-client 4.4.3 (/sbin/dhclient), chrony; кластера
-              и firewall Proxmox нет; часовой пояс Europe/Minsk. Снято 2026-12-15
-    ip: 10.77.10.20          # аренда на rb5009 закреплена за MAC vmbr0; получен 2026-12-15
-    addressing: dhcp-reservation   # работает (этап 9): dhclient на vmbr0, при загрузке адрес
-                             # пришёл через 16 с после старта сети; шлюз, DNS и домен — из
-                             # аренды. Запасной вариант — статика (static.sh из stage-09, удалён на этапе 23)
-                             # — не понадобился. Загрузка без DHCP проверена на этапе 12
-                             # (роутер выключен): dhclient ждёт 61 с, сеть и гости стартуют
-                             # без адреса, дальше он повторяет запрос сам (по man — раз
-                             # в 5 минут, на деле через 3,5) — адрес появился через 40 с
+    firmware: 9.3.1          # pve-manager; ядро 7.0.14-32-pve
+    hostname: pve            # pve.home.arpa; имя узла не менять — на нём держатся каталоги /etc/pve
+    mac: E0:51:D8:20:9E:CA   # nic0 и vmbr0
+    bridge: vmbr0            # единственный порт — nic0; VLAN-aware (bridge-vids 2-4094), адрес —
+                             # DHCP на самом bridge. Гость без тега — в MAIN, с тегом 20 — в IOT
+    link: 100 Мбит/с         # см. devices.crs310.ports.ether2
+    host_key_fingerprint: SHA256:yit7K48rRr+7xlazwMZPiq+ED59piI4sPz7X0UqeoL0   # ed25519
+    ssh: вход только по ключу; у root — ключи владельца с pc и с макбука
+    storage: local (каталог на корневом разделе, 94 ГБ — шаблоны и архивы vzdump; переполнится —
+             встанет сам Proxmox) и local-lvm (LVM-thin, 349 ГБ — диски гостей). В шаблонах —
+             alpine-3.24-default_20261105_amd64
+    software: ifupdown2, isc-dhcp-client (dhclient), chrony; кластера и firewall Proxmox нет;
+              часовой пояс Europe/Minsk
+    ip: 10.77.10.20
+    addressing: dhcp-reservation   # dhclient на vmbr0. Без DHCP сервер и гости стартуют без
+                             # адреса хоста; он появляется сам в течение нескольких минут
                              # после того, как роутер начал отвечать
-    web: https://10.77.10.20:8006/   # сертификат самоподписанный, выпущен на старый адрес
+    web: https://10.77.10.20:8006/   # сертификат самоподписанный
     dns_name: server.home.xionix.xyz
     web_name: pve.home.xionix.xyz
-    vlan: MAIN               # без тега: сам Proxmox
-    tagged: [IOT]            # для интерфейса Home Assistant в IOT
+    vlan: MAIN
+    tagged: [IOT]
     uptime: 24/7
     connected_to: crs310/ether2
 
   pc:
-    model: самосборный, материнская плата Gigabyte Z790 A PRO X WIFI7   # снято с ПК, 2026-12-15
-    nic: enp4s0, Realtek RTL8126 5GbE (встроенная)   # снято с ПК, 2026-12-15; драйвер ядра
-                              # r8169, прошивка rtl8126a-2 (2026-12-17)
-    gpu: NVIDIA GeForce RTX 4070 SUPER, драйвер nvidia-open 620.70.06, ядро 6.18.63   # снято
-                              # с ПК 2026-12-17
-    bios: F8 от 2026-06-12    # /sys/class/dmi/id, 2026-12-17
-    session: LightDM без автовхода, дальше i3 на X11; экран запирает xss-lock (coollock) —
-             в том числе при уходе в сон. Снято с ПК 2026-12-17
-    sleep: S3 (mem_sleep deep), команда — systemctl suspend; сам ПК не засыпает
-           (logind IdleAction=ignore); службы nvidia-suspend и nvidia-resume включены. Сон
-           с этой системой уже работал — последний раз 2026-12-16 00:08–08:54 (журнал ядра);
-           чем его тогда разбудили, не записано. Снято с ПК 2026-12-17
-    boot: две системы — Manjaro (первая в порядке загрузки UEFI) и Windows; меню GRUB 5 с,
-          GRUB_DEFAULT=saved — сам загружается последний выбранный пункт. Снято с ПК 2026-12-17
-    role: основной компьютер (на нём Sunshine); рабочий компьютер владельца
-    os: Manjaro Linux         # из окружения Claude Code, 2026-12-15
-    claude_code: true         # на нём запускается Claude Code, с него идёт SSH-доступ к
-                              # устройствам; интернет на нём нужен на всех этапах
-                              # (владелец, 2026-12-15)
-    status: есть
-    local_proxy: нет         # до 2026-12-17 — свой wireproxy 1.1.3 на 127.0.0.1:25345 (служба
-                              # пользователя wireproxy-nord, сервер pl320.nordvpn.com). На
-                              # этапе 21 владелец заменил его домашним прокси и удалил
-                              # службу и конфиги (~/.config/wireproxy); пакет wireproxy
-                              # 1.1.3-1 из extra остался установленным (снято с ПК
-                              # 2026-12-17 13:18). Записи «через local_proxy» в этом файле —
-                              # о том, как проверялось тогда
+    model: самосборный, материнская плата Gigabyte Z790 A PRO X WIFI7
+    nic: enp4s0, Realtek RTL8126 5GbE (встроенная), драйвер r8169
+    gpu: NVIDIA GeForce RTX 4070 SUPER
+    role: основной компьютер владельца; на нём Claude Code, Sunshine и secrets/
+    os: Manjaro Linux        # вторая система — Windows; GRUB_DEFAULT=saved
+    session: LightDM без автовхода, i3 на X11
+    sleep: S3, systemctl suspend; сам ПК не засыпает
+    claude_code: true        # с него идёт SSH-доступ к устройствам
+    local_proxy: нет         # своего wireproxy нет; пакет wireproxy оставлен для аварийного
+                             # запуска (runbooks/wireproxy.md, «Если прокси лежит»)
     proxy: http://proxy-nord.home.xionix.xyz:3128   # services.wireproxy; через него ходит
-                              # Claude Code — env HTTPS_PROXY в ~/.claude/settings.json
-                              # (NO_PROXY там же — localhost,127.0.0.1,::1), снято из
-                              # окружения сессии 2026-12-17 13:18; прежний файл — рядом,
-                              # settings.json.before-stage-21. Лежит сервер или контейнер
-                              # 123 — Claude Code не отвечает (runbooks/wireproxy.md,
-                              # «Если прокси лежит»). Годится для проверки TCP-портов
-                              # «снаружи» (nc -X connect), кроме 53, 80 и 443 — на них выход
-                              # NordVPN сам принимает соединение для любого адреса
-                              # (проверено 2026-12-15 на адресах 192.0.2.1 и 198.51.100.7).
-                              # manual.mikrotik.com через NordVPN отвечает 403, напрямую — 200
-    tools: go-yq 4.54.1 (yq) — нужен scripts/ros.sh, scripts/pve.sh, scripts/snapshot.sh,
-           scripts/dns.py, scripts/vpn.py и scripts/mac-probe.py (им ещё python3); поставлен
-           2026-12-15. dig (пакет bind) — есть, нужен scripts/dns.py. wg (wireguard-tools)
-           и qrencode 4.1.1 — есть, нужны scripts/vpn.py (снято с ПК 2026-12-15).
-           docker 29.9.3 — есть; у контейнеров в сети bridge нет ни DNS, ни ping наружу
-           (причина не выяснялась), пробные контейнеры работают с --network host (2026-12-16).
-           qemu на pc не установлен; пробная VM (этап 17) запускалась из контейнера Alpine —
-           apk add qemu-system-x86_64 ovmf, ключи --device /dev/kvm --network host (2026-12-16)
-    browser: Google Chrome с расширением FoxyProxy 9.7 (снято с ПК 2026-12-17)
-    dns: резолвер — только роутер (10.77.10.1), домен поиска home.xionix.xyz; оба — из аренды.
-         До этапа 14 в профиле NetworkManager «Wired connection 1» вручную стояли 8.8.8.8
-         и 1.1.1.1 (ipv4.dns) — убраны владельцем по гайду. Снято с ПК 2026-12-15
-    firewall: нет — ufw установлен, но выключен (ENABLED=no); временный HTTP-сервер на pc
-              (порт 8011) с сервера Proxmox отвечает. Проверено 2026-12-15
-    ssh_server: sshd запущен, слушает 22 на всех адресах; вход только по ключу и только
-                пользователю xionix (/etc/ssh/sshd_config.d/10-xio.conf); в authorized_keys
-                один ключ — макбука (xionix@xio-mbp.local). Снято с ПК 2026-12-15.
-                До 2026-12-15 входящий SSH не работал — в профиле NetworkManager
-                «Wired connection 1» от старой сети оставалось правило «sport 22 → таблица 100»
-                с маршрутом по умолчанию через 192.168.0.1, и ответы sshd уходили на
-                несуществующий шлюз. Владелец убрал его по гайду 15 (шаг 6); 2026-12-16
-                в ip rule и в профиле (ipv4.routes, ipv4.routing-rules) его нет
-    mirrors_note: mirrors.manjaro.org и mirrors2.manjaro.org (единственные в mirrorlist) с ПК
-                  напрямую не отвечают по TCP 80/443, ping проходит; через local_proxy и на
-                  других зеркалах (mirror.datacenter.by, ftp.gwdg.de) всё работает. Причина не
-                  выяснена; было ли так до переезда ПК в стенд — неизвестно (2026-12-15)
-    wake_on_lan: нужен        # будить из отъезда (requirements, U18). Снято с ПК 2026-12-17
-                              # до этапа 22: в профиле NetworkManager «Wired connection 1»
-                              # уже стоит 802-3-ethernet.wake-on-lan=magic, у карты
-                              # power/wakeup=enabled, её порт PCIe (RP03) в /proc/acpi/wakeup —
-                              # enabled; вывод ethtool (нужен root) и настройки BIOS не
-                              # смотрел. Чем будить — services.wake-on-lan. Просыпается ли из
-                              # сна и включается ли выключенный — не проверялось: этап 22
-                              # закрыт 2026-12-17 без шагов 4–6 гайда решением владельца
-                              # (decisions). На 14:12 ПК после гайда не засыпал и не
-                              # выключался (/sys/power/suspend_stats/success = 0, загрузка
-                              # та же, с 08:49, линк crs310/ether3 не падал)
-    mac: 10:ff:e0:2e:11:d9    # enp4s0; снято с ПК, 2026-12-15
-    ip: 10.77.10.50           # аренда на rb5009 закреплена на этапе 8; получен 2026-12-15.
-                              # В аренде пришли NTP (10.77.10.1) и домен home.xionix.xyz
-    link: 100 Мбит/с          # в crs310/ether3, снято 2026-12-15 со свитча и с ПК; порт и карта
-                              # умеют 2,5 Гбит/с, и до перестановок этапа 7 линк таким и был
-                              # (тогда же в rb5009/ether2 — тоже 100 Мбит/с). Дело в кабеле,
-                              # владелец заменит его позже (владелец, 2026-12-15); к этапам
-                              # не относится
+                             # Claude Code (HTTPS_PROXY в ~/.claude/settings.json). Домашние
+                             # адреса с pc проверять мимо прокси: curl --noproxy '*'.
+                             # Годится для проверки TCP-портов «снаружи» (nc -X connect),
+                             # кроме 53, 80 и 443 — их выход NordVPN принимает сам.
+                             # manual.mikrotik.com через NordVPN отвечает 403, напрямую — 200
+    tools: go-yq (yq), dig (bind), wg (wireguard-tools), qrencode, python3 — нужны скриптам;
+           docker есть (пробные контейнеры — с --network host, в сети bridge у них нет
+           ни DNS, ни выхода наружу)
+    browser: Google Chrome с расширением FoxyProxy
+    dns: резолвер — только роутер, домен поиска home.xionix.xyz; оба — из аренды
+    firewall: нет (ufw установлен, выключен)
+    ssh_server: sshd на 22; вход только по ключу и только пользователю xionix; в
+                authorized_keys — ключ макбука
+    mirrors_note: mirrors.manjaro.org и mirrors2.manjaro.org с ПК напрямую не отвечают по TCP
+                  80/443 (через прокси и на других зеркалах — работает); причина не выяснена
+    wake_on_lan: нужен       # в NetworkManager wake-on-lan=magic, power/wakeup=enabled.
+                             # Чем будить — services.wake-on-lan. Просыпается ли из сна
+                             # и включается ли выключенный — не проверялось
+    mac: 10:ff:e0:2e:11:d9   # enp4s0
+    ip: 10.77.10.50
+    link: 100 Мбит/с         # порт и карта умеют 2,5 Гбит/с; дело в кабеле, владелец заменит
     addressing: dhcp-reservation
     dns_name: pc.home.xionix.xyz
     vlan: MAIN
-    connected_to: crs310/ether3   # с этапа 4, с этапа 8 — в MAIN
+    connected_to: crs310/ether3
 
   macbook:
-    model: MacBook Pro 14" 2025, Mac17,2   # владелец (system_profiler), 2026-12-15
-    role: ноутбук владельца; при внедрении — второе устройство для шагов без интернета
-          и проверки портов (владелец, 2026-12-15); в отъезде — клиент WireGuard xio-mbp
-          (requirements, R2; services.wireguard-server.peers)
-    status: есть
-    hostname: xio-mbp         # из аренды DHCP на rb5009, 2026-12-15
-    mac: 00:E0:4C:68:00:9D    # Ethernet-адаптер (префикс Realtek); из аренды DHCP на rb5009,
-                              # 2026-12-15
-    mac_wifi: 80:d1:ce:03:29:c6   # аппаратный MAC Wi-Fi (networksetup), владелец, 2026-12-15.
-                              # В арендах Wi-Fi этапа 11 этого адреса не было: клиенты GS
-                              # и GS-IoT приходили с частными адресами (2026-12-15)
-    ethernet_link: на этапах 6 и 14 адаптер поднимал линк 100 Мбит/с в ether1, ether2 и ether6
-                   rb5009 (журнал роутера, 2026-12-15); на этапах 3–4 в ether7 — 1 Гбит/с. Причина не
-                   выяснена — вероятно, другой патч-корд
+    model: MacBook Pro 14" 2025, Mac17,2
+    role: ноутбук владельца; запасной компьютер для входа по WinBox; клиент WireGuard xio-mbp
+    hostname: xio-mbp
+    mac: 00:E0:4C:68:00:9D   # Ethernet-адаптер
+    mac_wifi: 80:d1:ce:03:29:c6   # аппаратный; в Wi-Fi приходит с частным адресом
     vlan: MAIN
-    addressing: dhcp          # динамический пул MAIN
-    connected_to: Wi-Fi; кабелем — куда нужно при настройке и проверках (владелец, 2026-12-15)
+    addressing: dhcp         # динамический пул MAIN
+    connected_to: Wi-Fi; кабелем — куда нужно
 
-  # Датчики воздуха Qingping Air Monitor 2 — пять штук (владелец, 2026-12-17). Код модели
-  # CGS2, протокол MQTT — JSON (developer.qingping.co, 2026-12-16). Подключены на этапе 20
-  # (2026-12-17) четыре; air-monitor-office-gus владелец подключит позже. Общее для всех:
-  #   - данные идут в локальный брокер MQTT: iot-mqtt.home.xionix.xyz, порт 1883, пользователь
-  #     qingping (один на все датчики), темы qingping/<MAC>/up и qingping/<MAC>/down —
-  #     значения портала Qingping по умолчанию;
-  #   - настройка брокера приходит на датчик через облако Qingping (developer.qingping.co,
-  #     Private Configuration, настройка homenet); датчики привязаны в приложении Qingping
-  #     Home. Модель на портале — «Qingping Air Monitor»: отдельного пункта для Air Monitor 2
-  #     там нет, интервалы для неё на портале не задаются. Сменить настройку потом можно
-  #     только через сброс датчика к заводским;
-  #   - в Home Assistant — интеграция mash2k3/qingping_cgs1 из Marketplace, модель CGS2;
-  #     как часто идут показания — число Update Interval у устройства (5–300 с, по
-  #     умолчанию 300);
-  #   - интернет оставлен насовсем (владелец, 2026-12-17): на экране погода, приложение,
-  #     обновления; без интернета датчик не проверялся. Соединение с облаком Qingping
-  #     датчик держит и после настройки своего брокера (161.117.178.131:11883, снято
-  #     2026-12-17 у air-monitor-lounge);
-  #   - имя устройства здесь = comment аренды на роутере; адрес и интернет аренде ставит
-  #     services/qingping/sensor по этим полям. Гайд — guides/20-mqtt-qingping.md.
-  # MAC — из аренд на роутере (2026-12-17 11:09), имя в DHCP у всех — Qingping-Air-Monitor;
-  # прошивка — со слов владельца.
-  # 2026-12-17 14:16 все четыре не в сети: аренды waiting, последний раз роутер видел их
-  # в 10:54 (kitchen, bedroom, office-sus) и 11:05 (lounge), в таблице bridge в VLAN 20 за
-  # ap1 нет ни одного клиента. Порт ap1 не падал, сеть GS работает. Причина неизвестна —
-  # выключены владельцем или потеряли GS-IoT (guides/23-backups-acceptance.md, «До начала»).
-  # 2026-12-17 17:02 — то же: аренды waiting, адресов датчиков в списке iot-internet нет;
-  # владелец при закрытии этапа 23 о них не сказал.
+  # Датчики воздуха Qingping Air Monitor 2 (код модели CGS2) — пять штук. Общее для всех:
+  #   - данные идут в брокер MQTT: iot-mqtt.home.xionix.xyz:1883, пользователь qingping (один
+  #     на все), темы qingping/<MAC>/up и qingping/<MAC>/down;
+  #   - настройка брокера приходит через облако Qingping (developer.qingping.co, Private
+  #     Configuration, настройка homenet, модель «Qingping Air Monitor»); датчики привязаны
+  #     в приложении Qingping Home. Сменить настройку можно только через сброс датчика;
+  #   - в Home Assistant — интеграция mash2k3/qingping_cgs1, модель CGS2; частота показаний —
+  #     Update Interval у устройства (5–300 с);
+  #   - интернет оставлен насовсем (решение владельца); соединение с облаком Qingping датчик
+  #     держит и после настройки своего брокера;
+  #   - имя устройства здесь = comment аренды; адрес и интернет аренде ставит
+  #     services/qingping/sensor по этим полям (runbooks/iot-device.md).
+  # Имя в DHCP у всех — Qingping-Air-Monitor.
+  # 2026-12-17: все четыре подключённых с ~11:00 не в сети (аренды waiting), причина неизвестна.
   air-monitor-lounge:
     model: Qingping Air Monitor 2
     role: датчик воздуха, Wi-Fi; гостиная
@@ -805,8 +461,7 @@ devices:
   air-monitor-office-gus:
     model: Qingping Air Monitor 2
     role: датчик воздуха, Wi-Fi; кабинет gus
-    status: есть, в сеть не заведён — на этапе 20 его не было под рукой; владелец подключит
-            позже по гайду этапа 20 (пункты 1–3 шага 2, пункт 2 шага 3, пункты 4–6 шага 4)
+    status: есть, в сеть не заведён — владелец подключит сам (runbooks/iot-device.md)
     firmware: TODO
     mac: TODO
     ip: 10.77.20.104
@@ -816,24 +471,15 @@ devices:
     connected_to: Wi-Fi (сеть GS-IoT)
 
   old-router:
-    model: TP-Link TL-WR840N # класс N300 (requirements, U38)
-    role: прежний роутер; с него переехали на этапе 13 (requirements, U15). Откат этапа 13
-    status: выведен 2026-12-15; по гайду этапа 13 выключен и хранится несброшенным до приёмки
-            (этап 23) — со слов владельца («всё работает»), отдельно не проверялось. WAN-портом
-            к кабелю провайдера одновременно с rb5009 не подключать (один MAC, wan.mac)
-    wan: DHCP по Ethernet от провайдера; до этапа 13 белый IP был на нём
+    model: TP-Link TL-WR840N
+    role: прежний роутер; аварийный на случай отказа rb5009 (runbooks/backup-restore.md)
+    status: выключен, хранится несброшенным. WAN-портом к кабелю провайдера одновременно
+            с rb5009 не подключать (один MAC, wan.mac)
     ip: 192.168.0.1          # веб-интерфейс http://192.168.0.1/
-    mac: e0:d3:62:a7:01:f8   # LAN-сторона; из таблицы соседей основного ПК, 2026-12-15
-    mac_wan: e0:d3:62:a7:01:f9   # WAN-порт (LAN + 1); владелец, 2026-12-15 — с этапа 13 этот
-                             # адрес носит rb5009/ether8 (wan.mac)
-    subnet: 192.168.0.0/24   # маска /24 подтверждена арендой основного ПК, 2026-12-15
-    ports: 10/100 Мбит/с     # по объявлению линка на rb5009/ether8, 2026-12-15
-    exposure: пока белый IP был на нём, снаружи были закрыты 21, 22, 23, 2000, 8291, 8728,
-              8729, на запросы HTTP и HTTPS ответа не было (с pc через local_proxy, 2026-12-15)
-    lan_clients_seen: 2026-12-15 15:25 в его сети, кроме rb5009, отвечало одно устройство —
-                      192.168.0.105, MAC CC:4D:75:7B:29:2B (префикс Xiaomi, открыт 80/tcp);
-                      что это — неизвестно, возможно, один из датчиков Qingping. Список клиентов
-                      с самого роутера на этапе 13 не записан
+    mac: e0:d3:62:a7:01:f8   # LAN
+    mac_wan: e0:d3:62:a7:01:f9   # его носит rb5009/ether8 (wan.mac)
+    subnet: 192.168.0.0/24
+    ports: 10/100 Мбит/с
 
 # Клиенты без закреплённого порта
 wifi_clients:
@@ -842,114 +488,69 @@ wifi_clients:
   iot:
     - Wi-Fi-устройства умного дома (известные — в devices)
 
-# Доступ Claude для чтения (requirements, U30)
-# Применено 2026-12-15 (guides/05-ssh-keys-snapshot.md); пользователь, группа и ключи сняты
-# с обоих устройств под claude в тот же день. Этот раздел читают scripts/ros.sh, scripts/pve.sh
-# и scripts/snapshot.sh.
+# Доступ Claude для чтения. Раздел читают scripts/ros.sh, scripts/pve.sh, scripts/snapshot.sh.
 readonly_access:
   method: SSH по ключу, пользователь только для чтения
-  from: pc                   # основной ПК, на нём запускается Claude Code (владелец, 2026-12-15)
+  from: pc
   devices: [rb5009, crs310]  # RouterOS: scripts/ros.sh, выгрузка — export.rsc
-  proxmox: [ninkear-m7]      # Proxmox VE: scripts/pve.sh, выгрузка — etc/ и pveversion.
-                             # Применено на этапе 9 (guides/09-proxmox-new-network.md): тот же
-                             # user и key, обычный пользователь Linux без пароля и sudo, группы
-                             # www-data (чтение /etc/pve, кроме priv/) и systemd-journal
-                             # (журнал). Проверено 2026-12-15: чтение и pveversion работают,
-                             # запись и priv/ закрыты. Утилиты из /usr/sbin (bridge, ethtool)
-                             # звать полным путём; pvesm, qm, pct ему недоступны — списки
-                             # гостей читаются из /etc/pve. Адрес — devices.<имя>.ip, на один
-                             # запуск его перекрывает HOMENET_ADDRESS
+  proxmox: [ninkear-m7]      # Proxmox VE: scripts/pve.sh. Обычный пользователь Linux без пароля
+                             # и sudo, группы www-data (чтение /etc/pve, кроме priv/)
+                             # и systemd-journal. Утилиты из /usr/sbin — полным путём;
+                             # pvesm, qm, pct недоступны — гости читаются из /etc/pve
   group: readonly            # своя группа; встроенная read включает reboot и sensitive
-  group_policy: [read, ssh]  # прав test нет: ping и другие тесты с устройства недоступны;
-                             # для полного /export этих прав хватает (проверено на 7.25.3)
-  user: claude               # пароль случайный, нигде не сохранён; вход — только по ключу
-  key: ~/.ssh/homenet_claude # приватный ключ на pc, вне репозитория; ed25519, без пароля
+  group_policy: [read, ssh]  # права test нет: ping с устройства недоступен; для /export хватает
+  user: claude               # вход только по ключу
+  key: ~/.ssh/homenet_claude # на pc, вне репозитория; ed25519, без пароля
   key_fingerprint: SHA256:7jTMfCKzhuMtgLM5IprQ3CuOGfkpRXERyHF09oPTOdw
-  address: devices.<имя>.ip  # адрес устройства в MAIN; на один запуск его перекрывает
-                             # HOMENET_ADDRESS (scripts/ros.sh и scripts/pve.sh)
-  host_keys: devices/<имя>/known_hosts   # публичные ключи хостов SSH (ed25519), сняты
-                                         # ssh-keyscan 2026-12-15; меняются при сбросе устройства
-  host_key_fingerprints:                 # /ip/ssh/print, host-key-fingerprint, 2026-12-15
+  address: devices.<имя>.ip  # на один запуск перекрывается HOMENET_ADDRESS
+  host_keys: devices/<имя>/known_hosts   # ed25519; меняются при сбросе устройства
+  host_key_fingerprints:
     rb5009: SHA256:STrDoNWDxrxvark6mnzVDzcY7X/dyxrQvttSF7Vifj0
     crs310: SHA256:Zj6rBFa0uXeLer5Oxq+g9rzcCmgXBO/V5JRxyy1fJQU
-  ssh_settings: заводские — password-authentication=yes-if-no-key (у кого есть ключ, тому
-                SSH пароль не предлагает), strong-crypto=no, forwarding-enabled=no;
-                сняты с обоих устройств 2026-12-15
+  ssh_settings: заводские — password-authentication=yes-if-no-key, strong-crypto=no,
+                forwarding-enabled=no
 
-# Вход владельца по SSH, применено 2026-12-15 (guides/05): пользователь admin на обоих
-# устройствах, ключ ~/.ssh/xio-pc на pc (ed25519); SSH-агента на pc нет. По паролю SSH admin
-# не пускает; запасной вход — admin по паролю через WinBox или WebFig. WinBox есть и на
-# макбуке, и на pc (пакет winbox; вход с pc виден в журнале rb5009 2026-12-15). WebFig — только HTTPS с самоподписанным сертификатом:
-# https://10.77.10.1/ (rb5009, с этапа 7) и https://10.77.10.2/ (crs310, с этапа 8). Вход —
-# только из MAIN (с этапа 12). Если по адресу не войти — WinBox по MAC с макбука в любом
-# порту MAIN, вкладка Neighbors (проверено на этапе 12); отвечает ли MAC-доступ — с pc
-# показывает scripts/mac-probe.py.
-# 2026-12-17: с телефона (аренда iPhone, 10.77.10.105) в Wi-Fi GS без VPN WebFig по прямым
-# именам router и switch-main в Safari не открывается — бесконечная загрузка без предупреждения
-# о сертификате; по адресу https://10.77.10.1/ открывается, через VPN (поверх Wi-Fi и из
-# мобильной сети) по имени открывается, с pc по имени открывается (со слов владельца, 15:47–
-# 16:50). На роутере при попытке по имени — раз в 10 секунд соединение на 443, закрытое
-# телефоном после получения сертификата (таблица соединений, журнал «ssl: unknown
-# certificate»). Частный узел iCloud, DNS, размер пакетов и HSTS исключены; причина не
-# найдена (guides/23-backups-acceptance.md, шаг 10). Через router-ui и switch-main-ui
-# с телефона открывается.
+# Вход владельца: admin на обоих устройствах по ключу (SSH-агента на pc нет); запасной —
+# admin по паролю через WinBox или WebFig (https://10.77.10.1/, https://10.77.10.2/,
+# сертификат самоподписанный), только из MAIN и VPN. Если по адресу не войти — WinBox по MAC
+# с компьютера в любом порту MAIN, вкладка Neighbors.
 owner_access:
   user: admin
-  key: ~/.ssh/xio-pc         # тот же ключ, что для Proxmox в ~/.ssh/config на pc
+  key: ~/.ssh/xio-pc
   key_fingerprint: SHA256:JwzufXJgxRG1sv96LDOLtU2+reAP7wYnT8cSvap0xv0
   ssh_config: блок "homenet" в ~/.ssh/config на pc — имена rb5009 и crs310 с адресами MAIN
-              (с этапа 8); ключи хостов для этих адресов добавлены в ~/.ssh/known_hosts из
-              devices/<имя>/known_hosts; строки setup-адресов убраны на этапе 12
-  proxmox: запись "Host pve" в ~/.ssh/config на pc — root, тот же ключ; с этапа 9 адрес
-           10.77.10.20, ключ хоста для него добавлен в ~/.ssh/known_hosts
+  proxmox: запись "Host pve" в ~/.ssh/config на pc — root, тот же ключ
 
 services:
   dhcp:
     host: rb5009
   dns:
-    host: rb5009             # кэш и пересылка наружу (dns.upstream), без фильтрации рекламы
+    host: rb5009
   ntp:
-    host: rb5009             # сервер времени для MAIN и IOT; NTP-запросы из IOT наружу — на роутер
-    upstream: [time.cloudflare.com, pool.ntp.org]   # откуда время берёт сам роутер; выбрано на
-                             # этапе 6 (decisions). Клиент и сервер NTP включены, статус
-                             # synchronized (снято 2026-12-15). С этапа 7 сервер открыт MAIN
-                             # и IOT; NTP-запросы из IOT на любые адреса правило NAT
-                             # перенаправляет на роутер (у всего IOT, включая iot-internet).
-                             # С этапа 8 время у роутера берёт и crs310; основной ПК получает
-                             # адрес NTP в аренде MAIN (проверено 2026-12-15)
+    host: rb5009             # сервер времени для MAIN и IOT; NTP-запросы из IOT на любые адреса
+                             # NAT перенаправляет на роутер
+    upstream: [time.cloudflare.com, pool.ntp.org]
   wireguard-server:
-    host: rb5009             # доступ в домашнюю сеть извне
+    host: rb5009
     listen_port: 32123/udp
     endpoint: vpn-home.xionix.xyz:32123
     subnet: 10.77.99.0/24
     address: 10.77.99.1
     client_addresses: 10.77.99.11 и далее, по одному /32 на клиента
-    client_dns: 10.77.99.1   # в обоих профилях
+    client_dns: 10.77.99.1
     profiles:
       home: {allowed_ips: 10.77.0.0/16}   # только домашние подсети
-      full: {allowed_ips: 0.0.0.0/0}      # весь трафик через дом. IPv6 (::/0) не добавлен:
-                             # при проверке этапа 15 менять не пришлось (владелец, 2026-12-16)
-    keys: secrets/wireguard/<имя>.key   # вне git. Пару ключей клиента создаёт scripts/vpn.py
-                             # на pc (решение владельца 2026-12-15, заменяет Р11); на роутер
-                             # уходит только публичный ключ. У клиента одна пара на оба профиля
-    tool: scripts/vpn.py     # check — сверка (без секретов); plan, apply, add, remove — peers
-                             # на роутере по списку peers ниже; show и export — профили
-                             # (QR-код и .conf). Порядок работы — runbooks/vpn.md
-    # Интерфейс, адрес, список VPN, правила firewall и available-from применены на этапе 15
-    # (шаги 1–2 гайда), сняты с rb5009 и crs310 2026-12-15 18:45. Четыре peers заведены
-    # 2026-12-15 командой scripts/vpn.py apply; у каждого responder=yes, без общего ключа
-    # и keepalive. Этап закрыт 2026-12-16: выгрузка после перезагрузки роутера та же,
-    # scripts/vpn.py check расхождений не находит.
-    interface: wg-home       # интерфейс WireGuard на rb5009, MTU 1420
-    interface_list: VPN      # список интерфейсов для правил firewall
-    public_key: Mq+fQ9c+uMBlZxPqxF21Rsg1veIRXmQdid+vl+nfcHQ=   # публичный ключ wg-home, снят
-                             # с rb5009 2026-12-15; идёт в профили клиентов. Меняется, если
-                             # интерфейс пересоздать, — тогда все профили выдаются заново
+      full: {allowed_ips: 0.0.0.0/0}      # весь трафик через дом; ::/0 не добавлен
+    keys: secrets/wireguard/<имя>.key   # создаёт scripts/vpn.py на pc; одна пара на оба профиля
+    tool: scripts/vpn.py     # порядок работы — runbooks/vpn.md
+    interface: wg-home       # MTU 1420; у peers responder=yes, без PSK и keepalive
+    interface_list: VPN
+    public_key: Mq+fQ9c+uMBlZxPqxF21Rsg1veIRXmQdid+vl+nfcHQ=   # меняется, если интерфейс
+                             # пересоздать, — тогда все профили выдаются заново
     client_tunnels: {home: home, full: home-full}   # имена туннелей в приложении WireGuard
     # Источник правды для клиентов: scripts/vpn.py приводит peers на роутере к этому списку.
     # Новый клиент — scripts/vpn.py add <имя> "<описание>": строку сюда он впишет сам.
-    # Имена — <чей>-<что>: xio — владелец, unh — супруга; iph — iPhone, mbp — MacBook Pro,
-    # ipd — iPad (владелец, 2026-12-15).
+    # Имена — <чей>-<что>: xio — владелец, unh — супруга; iph, mbp, ipd — устройство.
     peers:
       - name: xio-iph
         address: 10.77.99.11
@@ -966,448 +567,210 @@ services:
   home-assistant:
     host: ninkear-m7
     guest: VM (Home Assistant OS)
-    status: работает с 2026-12-16 (этап 17, guides/17-home-assistant.md). VM создана в 14:12
-            из образа Home Assistant OS, установка с нуля; тестовая VM 100 (проба владельца,
-            community-scripts) и десять её архивов удалены в тот же день. По имени ha с pc —
-            код 200 без -k, HTTP — 308 на HTTPS (снято 2026-12-16 14:55); вход с телефона дома
-            и через VPN — со слов владельца
-    vmid: 121                # 100 + последний октет адреса MAIN; читают services/home-assistant/ha
-                             # и set-network
-    name: home-assistant     # имя VM; оно же — комментарий аренды на rb5009. Имя хоста в самой
-                             # системе — homeassistant (по умолчанию; оно же в аренде)
-    resources: 2 ядра (cpu host), 4 ГБ RAM, диск 32 ГБ на local-lvm (размер образа); q35, UEFI
-               без Secure Boot, гостевой агент; firewall Proxmox на net0 и net1 выключен
-    onboot: true             # проверено 2026-12-16: после перезагрузки сервера в 18:43
-                             # pve-guests запустила VM 121 первой, имя ha ответило 200 само
-    usb: 0bda:b85b           # Bluetooth-адаптер сервера (Realtek) проброшен в VM — владелец,
-                             # 2026-12-16, шаг 7 гайда; в дизайне его не было (decisions)
-    version: Home Assistant OS 18.4, Supervisor 2026.12.2, Core 2026.12.2 (вывод set-network
-             --show 2026-12-16, devices/home-assistant/network.txt). На 2026-12-16 это
-             стабильные версии (version.home-assistant.io)
-    image: haos_ova-18.4.qcow2.xz — лежит на сервере в /var/lib/vz/template/cache (остался от
-           тестовой VM); SHA-256 756ec485…a35dc02d совпал с опубликованным на GitHub
-           (home-assistant/operating-system, выпуск 18.4 от 2026-10-27). VM 121 создана из него
-    access: SSH в VM нет; команды ha — с pc через гостевой агент (services/home-assistant/ha),
-            консоль — qm terminal с сервера. Порядок работы — runbooks/home-assistant.md.
-            Запускает владелец — на сервер команды идут под root; Claude проверяет снаружи
-    account: учётная запись создана владельцем в мастере первого входа 2026-12-16; пароль —
-             у владельца, в репозитории его нет
+    vmid: 121                # 100 + последний октет адреса MAIN
+    name: home-assistant     # имя VM и комментарий аренды; имя хоста в системе — homeassistant
+    resources: 2 ядра (cpu host), 4 ГБ RAM, диск 32 ГБ на local-lvm; q35, UEFI без Secure
+               Boot, гостевой агент; firewall Proxmox на интерфейсах выключен
+    onboot: true
+    usb: 0bda:b85b           # Bluetooth-адаптер сервера
+    version: Home Assistant OS 18.4, Supervisor 2026.12.2, Core 2026.12.2
+    access: SSH в VM нет; команды ha — с pc через гостевой агент (services/home-assistant/ha,
+            запускает владелец); Claude проверяет снаружи. Порядок — runbooks/home-assistant.md
     interfaces:
       IOT:                   # основной: маршрут по умолчанию, Matter и Thread
         ip: 10.77.20.10
-        mac: BC:24:11:77:20:10   # net0 VM: vmbr0 с тегом vlans.IOT.id; задаётся вручную
-        name: enp6s18        # имя в Home Assistant OS; скрипты ищут интерфейс по MAC
-        addressing: dhcp-reservation   # аренда на rb5009: server=iot, comment=home-assistant,
-                             # address-lists=iot-internet; 2026-12-16 14:55 — bound, адрес
-                             # в списке iot-internet с 14:13
-        internet: true       # в списке iot-internet: обновления и облачные интеграции HA.
-                             # 2026-12-16: «Интернет: хост — да, Supervisor — да», счётчик
-                             # правила «IOT to internet» на rb5009 растёт
-        ipv6: auto           # IPv6-роутера в IOT нет; с этапа 19 адрес даёт префикс, который
-                             # объявляет Thread border router: fd4c:23a7:80c9:1623::/64
-                             # (devices/home-assistant/network.txt, 2026-12-16 20:44).
-                             # В интернет и в другие VLAN он не ведёт
-        from_main: ping с pc проходит, TCP — нет (curl на порт 80 — тайм-аут, снято 2026-12-16
-                   14:55). Запрос приходит через роутер, ответ уходит напрямую через интерфейс
-                   MAIN; роутер видит половину соединения и отбрасывает его как invalid
-                   (счётчик «forward — drop invalid» вырос на 9 за одну попытку). Из MAIN — имя
-                   ha или адрес MAIN
+        mac: BC:24:11:77:20:10   # net0: vmbr0 с тегом IOT
+        name: enp6s18        # скрипты ищут интерфейс по MAC
+        addressing: dhcp-reservation
+        internet: true
+        ipv6: auto           # адрес из префикса Thread border router
+        from_main: ping проходит, TCP — нет (ответ уходит через интерфейс MAIN мимо роутера,
+                   роутер отбрасывает соединение как invalid); из MAIN — имя ha или адрес MAIN
       MAIN:                  # reverse-proxy, Wake-on-LAN, обнаружение устройств MAIN
         ip: 10.77.10.21
-        mac: BC:24:11:77:10:21   # net1 VM: vmbr0 без тега; задаётся вручную
-        name: enp6s19        # имя в Home Assistant OS
-        addressing: static, без шлюза   # аренды на роутере нет; задаёт services/home-assistant/set-network
-                             # (ha network update). Адрес 10.77.10.21 — вне пула DHCP MAIN.
-                             # Перезагрузку VM настройка пережила (2026-12-16, шаг 6 гайда)
-        ipv6: disabled       # в Home Assistant «disabled» оставляет локальный адрес fe80::
-                             # (NetworkManager link-local) — так и на VM 121
-    adapters: в настройках Home Assistant (Settings → System → Network → Network adapter)
-              отмечены оба — со слов владельца, 2026-12-16; снаружи не проверяется
+        mac: BC:24:11:77:10:21   # net1: vmbr0 без тега
+        name: enp6s19
+        addressing: static, без шлюза   # задаёт services/home-assistant/set-network; аренды нет
+        ipv6: disabled
     web_name: ha.home.xionix.xyz   # HTTPS на reverse-proxy, до HA — HTTP на адрес MAIN
-    web_port: 80             # с Home Assistant 2026.8 на Home Assistant OS веб-интерфейс слушает
-                             # 80. Порт 8123 в пробной VM на pc до первого входа отвечал
-                             # перенаправлением (307) на 80; на VM 121 после настройки он
-                             # закрыт — connection refused (2026-12-16 14:55)
-    trusted_proxy: services.reverse-proxy.ip   # задаётся в интерфейсе: Settings → System →
-                             # Network → HTTP server (с 2026.8 не в configuration.yaml); без
-                             # него запросы от прокси получают 400. Задано владельцем
-                             # 2026-12-16: через прокси — 200, а прямой запрос с pc
-                             # с заголовком X-Forwarded-For — 400 (pc прокси не считается)
-    mqtt_client: интеграция MQTT подключается к services.mqtt-broker пользователем
-                 homeassistant по адресу, не по имени. Брокера в самом Home Assistant нет
-                 (решение 2026-12-16, decisions). Настроено владельцем 2026-12-16 (шаг 4
-                 гайда этапа 18, с его слов)
-    apps: Zigbee2MQTT (репозиторий github.com/zigbee2mqtt/hassio-zigbee2mqtt, не Edge) —
-          установлено владельцем 2026-12-16, запуск при загрузке и сторож включены (с его
-          слов); настройки — services.zigbee. С этапа 19 — Matter Server
-          (services.matter-server)
-    integrations: с этапа 19 — OpenThread Border Router (URL http://10.77.20.11:8080), Thread
-                  и Matter (шаг 2 гайда этапа 19, применён владельцем 2026-12-16). Снаружи не
-                  видно; о развилках шага владелец не сообщал
-  # Брокер MQTT — отдельный контейнер в IOT (решение 2026-12-16, decisions; до него в дизайне
-  # был Mosquitto внутри Home Assistant). Создан 2026-12-16, шаг 3 guides/18-slzb-zigbee.md.
+    web_port: 80             # с Home Assistant 2026.8 веб слушает 80, порт 8123 закрыт
+    trusted_proxy: services.reverse-proxy.ip   # задаётся в интерфейсе (Settings → System →
+                             # Network → HTTP server); без него запросы от прокси получают 400
+    mqtt_client: интеграция MQTT ходит к services.mqtt-broker пользователем homeassistant,
+                 по адресу, не по имени
+    apps: Zigbee2MQTT (services.zigbee), Matter Server (services.matter-server)
+    integrations: OpenThread Border Router (http://10.77.20.11:8080), Thread, Matter, Wake on
+                  LAN, mash2k3/qingping_cgs1
   mqtt-broker:
     host: ninkear-m7
     guest: LXC (Alpine, Mosquitto из пакета)
-    status: работает с 2026-12-16 (этап 18). Конфиг контейнера в выгрузке совпал с командой
-            гайда; аренда bound, host-name mqtt-broker; с pc порт 1883 открыт, анонимный вход
-            отклонён с кодом 5 (probe, 18:54). Какие версии Alpine и Mosquitto встали, видел
-            владелец, вывод не записан
-    onboot: true             # проверено 2026-12-16: после перезагрузки сервера в 18:43
-                             # pve-guests запустила контейнер, probe с pc прошёл
+    onboot: true
     vmid: 212                # 200 + последний октет адреса IOT: у гостей, живущих только в IOT
-    name: mqtt-broker        # имя контейнера и хоста; оно же — комментарий аренды на rb5009
-    mac: BC:24:11:77:20:12   # задаётся вручную (префикс Proxmox), eth0 на vmbr0 с тегом
-                             # vlans.IOT.id
+    name: mqtt-broker        # имя контейнера и комментарий аренды
+    mac: BC:24:11:77:20:12   # eth0 на vmbr0 с тегом IOT
     resources: 1 ядро, 128 МБ RAM, swap 128 МБ, диск 2 ГБ на local-lvm; непривилегированный
-    os: Alpine 3.24 из шаблона alpine-3.24-default_20261105_amd64 (лежит в local)
-    software: Mosquitto 2.1.2 — пакеты mosquitto, mosquitto-openrc, mosquitto-clients Alpine
-              3.24 (проверено в пробном контейнере на pc 2026-12-16); служба OpenRC mosquitto
-    config: services/mqtt-broker/   # mosquitto.conf, acl (права на темы), install.sh,
-                             # mqtt-user, apply-config, probe; порядок — runbooks/mqtt-broker.md
+    os: Alpine 3.24
+    software: Mosquitto 2.1.2 (пакеты Alpine), служба OpenRC mosquitto
+    config: services/mqtt-broker/   # порядок работы — runbooks/mqtt-broker.md
     ip: 10.77.20.12
-    ipv6: с этапа 19 контейнер сам берёт адрес из префикса Thread border router
-          (fd4c:23a7:80c9:1623:be24:11ff:fe77:2012, из MAC; снято 2026-12-16 20:44). Mosquitto
-          слушает и его (listener 1883 без адреса) — логин обязателен и там; за пределы IOT
-          этот адрес не маршрутизируется
-    addressing: dhcp-reservation   # аренда на rb5009: server=iot, comment=mqtt-broker, без
-                             # address-lists
+    ipv6: берёт адрес из префикса Thread border router; Mosquitto слушает и его
+    addressing: dhcp-reservation
     vlan: IOT
-    internet: false          # в iot-internet не состоит (проверено 2026-12-16 18:55 — временная
-                             # запись установки убрана); на установку и обновление пакетов —
-                             # временная запись со сроком жизни (runbooks/mqtt-broker.md)
+    internet: false          # на установку и обновление пакетов — временная запись в iot-internet
     dns_name: iot-mqtt.home.xionix.xyz
-    port: 1883/tcp           # без TLS, внутри IOT; из MAIN и VPN доступен через роутер
-    auth: анонимный вход запрещён; пользователи — /etc/mosquitto/passwd в контейнере (хеши,
-          ведёт mqtt-user), пароли — у владельца, вне git. Права на темы — файл acl, чего
-          нет в нём, то запрещено
-    users: [homeassistant, zigbee2mqtt, qingping]   # кто заведён; права каждого —
-                             # services/mqtt-broker/acl. qingping — с этапа 20, один на все
-                             # датчики Qingping (со слов владельца, снаружи не видно)
+    port: 1883/tcp           # без TLS; из MAIN и VPN доступен через роутер
+    auth: анонимный вход запрещён; пользователи — /etc/mosquitto/passwd (ведёт mqtt-user),
+          права на темы — файл acl
+    users: [homeassistant, zigbee2mqtt, qingping]
     ssh: нет; вход с хоста — pct enter. Claude проверяет снаружи — services/mqtt-broker/probe
   zigbee:
     host: slzb-mr5u          # радио 1
     endpoint: 10.77.20.11:6638/tcp
-    software: Zigbee2MQTT — приложение в Home Assistant (решение владельца 2026-12-16,
-              decisions), адаптер ember, скорость 115200; с Home Assistant связан через
-              services.mqtt-broker (пользователь zigbee2mqtt). Установлено и запущено
-              владельцем 2026-12-16 (шаг 4 гайда этапа 18, с его слов); MQTT и адаптер заданы
-              в настройках приложения, сторож watchdog default
-    channel: 20              # задан на странице первой настройки по гайду (со слов владельца);
-                             # между каналами Wi-Fi 6 и 11. Канал Thread (этап 19) — другой
-    devices: нет             # на 2026-12-16 ни одно Zigbee-устройство не привязано — у владельца
-                             # не было устройства под рукой; проверка на живом устройстве
-                             # отложена (docs/plan.md, этап 18)
+    software: Zigbee2MQTT — приложение в Home Assistant, адаптер ember, 115200; с Home
+              Assistant связан через services.mqtt-broker (пользователь zigbee2mqtt)
+    channel: 20              # между каналами Wi-Fi 6 и 11
+    devices: нет             # ни одно устройство ещё не привязано
   thread-border-router:
     host: slzb-mr5u          # радио 2, border router на самом устройстве
-    status: работает с 2026-12-16 (этап 19, guides/19-thread-matter.md). Снято 2026-12-16
-            20:44–21:19, после перезагрузки SLZB — zb_type 8 у радио 2, порт 8080 слушает
-            (с pc — 403), префикс доходит до Home Assistant, контейнера брокера и телефона
-            в GS-IoT. Устройств Thread в сети нет — у владельца не было устройства под рукой
-            (docs/plan.md, этап 19)
-    mode: Thread+OTBR running on device (beta) — так режим называется в SLZB-OS 3.4.x; после
-          включения в меню появляется страница OTBR, устройство само включает IPv6 и mDNS
-          (руководство SLZB-OS, 2026-12-16). В /ha_info это zb_type 8; 2 — Thread для
-          внешнего border router, 0 — Zigbee Coordinator (библиотека pysmlight)
-    network_name: SLZB-be93  # сеть Thread создал сам SLZB (страница OTBR, владелец,
-                             # 2026-12-16); Home Assistant её забирает, а не создаёт. Данные
-                             # сети (HEX-encoded TLVs) содержат ключ — в репозитории их нет
-    onlink_prefix: fd4c:23a7:80c9:1623::/64   # On-link prefix (LAN) со страницы OTBR; border
-                             # router объявляет его в IOT сам — IPv6-роутера там нет. Адреса из
-                             # него взяли Home Assistant, контейнер брокера (срок 1800 с,
-                             # обновляется) и iPhone в GS-IoT (со слов владельца). Роутер
-                             # IPv6 не маршрутизирует (disable-ipv6 yes) — префикс живёт
-                             # только в IOT
-    rest: 10.77.20.11:8080/tcp   # без пароля — пароль веб-интерфейса его не защищает; свой
-                             # список адресов на странице Security (Allowed IP for OTBR REST
-                             # API, две записи). В нём только адрес Home Assistant в IOT:
-                             # с pc — ответ 403 (2026-12-16 21:19). Страница OTBR в 3.4.x
-                             # ходит к REST из браузера — чтобы она работала, компьютер на
-                             # время вписывают вторым адресом (гайд этапа 19, «Если что-то
-                             # не так»). Порт 8080 — у SMLIGHT; у других сборок OTBR 8081
-    channel: 15              # выбран в гайде этапа 19 (Zigbee — 20, Wi-Fi 2,4 ГГц — 1/6/11);
-                             # задаётся на странице OTBR. Применён владельцем по шагу 1 гайда;
-                             # с pc после этапа не проверить — REST закрыт
-    nat64: false             # снимается на странице OTBR (по умолчанию включён). Применено
-                             # владельцем по шагу 1 гайда; снаружи не проверяется
-    probe: services/thread-border-router/probe   # проверка снаружи, только GET; ключ сети
-                             # не печатает. Пока компьютера нет в списке, отвечает «закрыт
-                             # для этого адреса (403)» — это и есть норма после этапа 19
-    radio_firmware: на радио 2 заводская прошивка Thread 20250718 (ot-rcp 2.4.5.0) — border
-                    router включился на ней без обновления и поднялся после перезагрузки
-                    SLZB. Сервер обновлений SMLIGHT предлагает 20251218 (stable,
-                    openthread_rcp 2.7.2.0) и 20260416 (dev, «fix problems with OTBR starting
-                    after device reboot»). Снято 2026-12-16; обновлять — только если border
-                    router перестанет подниматься (гайд, развилки 1в и 5в)
-    devices: нет             # на 2026-12-16 ни одного устройства Thread; привязку, возврат
-                             # после перезагрузки SLZB и вопрос об интернете у телефона
-                             # владелец проверит с первым устройством (шаг 4 гайда)
+    mode: Thread+OTBR running on device (beta)   # название режима в SLZB-OS 3.4.x
+    network_name: SLZB-be93  # сеть создал SLZB, Home Assistant её забрал; данные сети
+                             # (HEX-encoded TLVs) содержат ключ — в репозитории их нет
+    onlink_prefix: fd4c:23a7:80c9:1623::/64   # объявляется в IOT; за пределы VLAN не выходит
+    rest: 10.77.20.11:8080/tcp   # без пароля, защищён списком адресов (только Home Assistant);
+                             # страница OTBR ходит к REST из браузера — компьютер на время
+                             # вписывают вторым адресом
+    channel: 15
+    nat64: false
+    probe: services/thread-border-router/probe   # с pc ответ «закрыт (403)» — норма
+    radio_firmware: заводская 20250718 (ot-rcp 2.4.5.0); обновлять, только если border router
+                    перестанет подниматься (на 2026-12-16 сервер SMLIGHT предлагал 20251218
+                    stable и 20260416 dev с исправлением запуска OTBR после перезагрузки)
+    devices: нет             # ни одного устройства Thread
   matter-server:
-    host: home-assistant     # официальное приложение Matter Server (с версии 9.0 — matter.js),
-                             # ставится интеграцией Matter; интерфейс берёт основной
-                             # (Supervisor primary) — у нас IOT, настройки выбора нет
-    status: установлен владельцем 2026-12-16 по шагу 2 гайда этапа 19 — снаружи не видно,
-            версию и строку журнала об интерфейсе владелец не присылал. Устройств Matter нет
+    host: home-assistant     # приложение Matter Server; интерфейс — основной (IOT)
+    status: установлен; устройств Matter нет
     pairing: с телефона в GS-IoT; приложение Home Assistant там ходит по http://10.77.20.10
-             (Internal URL для сети GS-IoT) — имя ha из IOT недоступно (docs/design.md,
-             «Home Assistant и IoT»)
+             (Internal URL для сети GS-IoT)
   unifi-controller:
     host: ninkear-m7
     guest: VM (Debian 13, UniFi OS Server)
-    status: работает с этапа 10 (guides/10-unifi-controller.md); с этапа 11 управляет точкой
-            ap1 — она нашлась сама, без set-inform (владелец, 2026-12-15)
-    vmid: 122                # 100 + последний октет адреса MAIN; выбрано на этапе 10
-    name: unifi-controller   # имя VM и имя хоста в Debian; оно же — комментарий аренды на rb5009
-    mac: BC:24:11:77:10:22   # задан вручную (префикс Proxmox), virtio, vmbr0 без тега
-    resources: 2 ядра (cpu host), 4 ГБ RAM, диск 50 ГБ на local-lvm; в VM — swap-файл 2 ГБ,
-               /tmp на диске (tmp.mount замаскирован), часовой пояс Europe/Minsk
-    onboot: true             # при перезагрузке сервера 2026-12-15 запущена pve-guests сразу
-                             # после VM 100; веб-интерфейс ответил сам
-    os: Debian 13, облачный образ debian-13-generic-amd64 (cloud-init); гостевой агент включён
-    ssh: с pc — имя unifi в ~/.ssh/config, пользователь debian, ключ ~/.ssh/xio-pc; пароля нет
-         (консоль — qm guest passwd и qm terminal с хоста). Пользователя claude в VM нет —
-         Claude проверяет контроллер снаружи
-    version: UniFi OS Server 6.0.24, Network 11.1.61 (владелец, 2026-12-15). Network обновлён
-             на этапе 11 вручную с 10.6.109 из комплекта — пакетами .deb внутри контейнера
-             (runbooks/unifi-updates.md), потому что кнопка обновления упирается в geo_block.
-             U7 Lite требует Network 9.0.114+
-    auto_update: выключено на этапе 11 — и UniFi OS Server, и Network, и устройства (по гайду,
-                 со слов владельца); по умолчанию было Weekly, понедельник 5:00
-    container: podman под пользователем uosserver; команда внутри контейнера с pc — функция
-               uos из runbooks/unifi-updates.md (проверено 2026-12-15)
+    vmid: 122                # 100 + последний октет адреса MAIN
+    name: unifi-controller   # имя VM, имя хоста и комментарий аренды
+    mac: BC:24:11:77:10:22
+    resources: 2 ядра (cpu host), 4 ГБ RAM, диск 50 ГБ на local-lvm; swap-файл 2 ГБ
+    onboot: true
+    os: Debian 13 (облачный образ, cloud-init), гостевой агент
+    ssh: с pc — имя unifi в ~/.ssh/config, пользователь debian, ключ ~/.ssh/xio-pc.
+         Пользователя claude в VM нет — Claude проверяет контроллер снаружи
+    version: UniFi OS Server 6.0.24, Network 11.1.61   # Network обновлён вручную пакетами
+                             # .deb внутри контейнера (runbooks/unifi-updates.md)
+    auto_update: выключено — UniFi OS Server, Network и устройства
+    container: podman под пользователем uosserver; служба systemd uosserver
     networks: Default (нетегированная, Third-party Gateway) и IOT (VLAN 20, Third-party
               Gateway, DHCP Guarding выключен)
-    console_name: homenet    # имя контроллера, задано в мастере
-    account: локальная учётная запись администратора, без учётной записи UI; Remote Management
-             выключен. Снаружи видно (GET /api/system без входа, 2026-12-15) — cloudConnected,
-             remoteAccessEnabled и isSsoEnabled равны false, deviceState — setup (вероятно,
-             так выглядит контроллер без привязки к UI; не проверено). Пароль — у владельца, вне git
-    backup: автобэкап по расписанию включён владельцем — раз в неделю, локально, на диск VM
-            (Settings → Control Plane → Backups; со слов, этап 10). 2026-12-17 14:45 его файлов
-            на диске VM нет (поиск *.unf и *.unifi) — контроллеру два дня, первый недельный
-            мог ещё не пройти; проверить позже той же командой (гайд этапа 23, шаг 3). Найдены —
-            unifi/data/backup/10.6.109.unf от 2026-12-15 13:17 (22 КБ; судя по имени, копия при
-            обновлении Network) и ручной бэкап UniFi OS от 2026-12-17 14:45 в
-            unifi-core/local-backups/ (117 КБ), он же на pc — secrets/unifi-20261217.unifi;
-            пути — внутри тома /home/uosserver/.local/share/containers/storage/volumes/
-            uosserver_data/_data/. С этапа 23 VM целиком бэкапит недельное задание vzdump
-    service: systemd uosserver (enabled); контейнер podman под пользователем uosserver;
-             остановить и запустить — sudo systemctl stop|start uosserver
+    console_name: homenet
+    account: локальная учётная запись, без учётной записи UI; Remote Management выключен
+    backup: VM целиком — недельный vzdump; встроенный автобэкап раз в неделю на диск VM
+            (2026-12-17 его файлов ещё не было); ручной файл — secrets/unifi-20261217.unifi.
+            Пути — в томе /home/uosserver/.local/share/containers/storage/volumes/uosserver_data/_data/
     geo_block: с домашнего адреса fw-download.ubnt.com, unifi.ui.com и apt.artifacts.ui.com
-               отвечают 451 (региональное ограничение), через NordVPN открываются;
-               fw-update.ubnt.com и account.ui.com отвечают напрямую. Проверено с pc 2026-12-15.
-               Установщик скачан на pc через local_proxy и скопирован в VM. Прошивки
-               точек и пакеты приложений лежат на том же fw-download.ubnt.com — из
-               интерфейса не обновить ни точки, ни Network; способ — файлы с pc по HTTP
-               (этап 11, runbooks/unifi-updates.md). dl.ui.com и static.ui.com отвечают
-               напрямую (проверено 2026-12-15)
-    ip: 10.77.10.22          # аренда на rb5009 закреплена за MAC; получен 2026-12-15
+               отвечают 451, через NordVPN открываются; fw-update.ubnt.com, account.ui.com,
+               dl.ui.com и static.ui.com — напрямую. Из интерфейса не обновить ни точки, ни
+               Network (runbooks/unifi-updates.md)
+    ip: 10.77.10.22
     addressing: dhcp-reservation
     web_name: unifi.home.xionix.xyz
     web: https://10.77.10.22:11443/   # сертификат самоподписанный
-    web_port: 11443          # проверено 2026-12-15; 11143 из статей Ubiquiti не слушается
-    ports: {inform: 8080/tcp, discovery: 10001/udp, stun: 3478/udp}   # 8080
-                             # с pc отвечает (HTTP 400 на пустой запрос), UDP — по выводу
-                             # шага 3 гайда, принято со слов владельца
+    web_port: 11443
+    ports: {inform: 8080/tcp, discovery: 10001/udp, stun: 3478/udp}
   wireproxy:
     host: ninkear-m7
     guest: LXC (Alpine, wireproxy из релиза на GitHub)
-    status: работает с 2026-12-17 (этап 21, guides/21-wireproxy.md). Контейнер создан в 12:23,
-            аренда на rb5009 — bound, host-name wireproxy; конфиг контейнера в выгрузке
-            совпал с командой гайда. probe в 13:18 — «Всё в порядке» (туннель к pl320, HTTP
-            и SOCKS5 выходят с адреса NordVPN 141.171.192.210, имена резолвятся через
-            туннель). Из IOT порты закрыты, с телефона через VPN страница состояния
-            открылась, в браузере домашние имена идут мимо прокси — со слов владельца
-    onboot: true             # в 13:08 владелец перезагрузил контейнер (pct reboot) — служба
-                             # поднялась сама, probe в 13:18 прошёл. Перезагрузкой сервера не
-                             # проверялось; флаг onboot в выгрузке есть
+    onboot: true
     vmid: 123                # 100 + последний октет адреса MAIN
-    name: wireproxy          # имя контейнера и хоста; оно же — комментарий аренды на rb5009
-    mac: BC:24:11:77:10:23   # задаётся вручную (префикс Proxmox), eth0 на vmbr0 без тега
+    name: wireproxy          # имя контейнера и комментарий аренды
+    mac: BC:24:11:77:10:23
     resources: 1 ядро, 256 МБ RAM, swap 256 МБ, диск 2 ГБ на local-lvm; непривилегированный
-                             # (wireproxy на pc занимает 44 МБ памяти, 2026-12-17)
-    os: Alpine 3.24 из шаблона alpine-3.24-default_20261105_amd64 (лежит в local)
-    software: wireproxy 1.1.3 — статический бинарник из релиза github.com/windtf/wireproxy
-              (пакета в Alpine нет), в /usr/local/bin; версия и SHA-256 заданы
-              в services/wireproxy/install.sh. Служба OpenRC wireproxy под пользователем
-              wireproxy, журнал — в syslog контейнера (/var/log/messages). В
-              непривилегированном контейнере Proxmox запускается и работает (2026-12-17)
-    udp: UDP через SOCKS5 работает (probe 2026-12-17 12:27 — ответ STUN, внешний адрес тот
-         же, что у TCP), но поддержка в 1.1.3 неофициальная — на запрос UDP ASSOCIATE прокси
-         называет адресом для пересылки «::» вместо своего, клиент должен подставить адрес
-         прокси сам; порт для пересылки — случайный UDP на всех адресах контейнера.
-         В 13:18 на pl320 — то же
-    config: services/wireproxy/   # wireproxy.conf (без секретов), служба, install.sh,
-                             # set-wg-config, nord-server (выбор сервера NordVPN), probe;
-                             # порядок работы — runbooks/wireproxy.md
-    nordvpn_key: приватный ключ NordVPN — на pc в secrets/nordvpn-wg.conf (вне git; файл
-                 есть, права 600 — 2026-12-17) и в контейнере в /etc/wireproxy/nordvpn.conf
-                 (root и wireproxy, 640). Других копий на pc нет — прежние конфиги wireproxy
-                 владелец удалил. Ключ у учётной записи один на все серверы; файл
-                 в контейнер кладёт nord-server
-    nord_server: pl320       # pl320.nordvpn.com, 149.102.244.179 (страница состояния,
-                             # 2026-12-17 13:18) — решение владельца: тот же сервер, что был
-                             # у wireproxy на pc. С 12:27 до шага 3 гайда — pl1281. Меняет
-                             # services/wireproxy/nord-server set. Два подключения NordLynx
-                             # к одному серверу NordVPN не поддерживает (support.nordvpn.com),
-                             # ключ у учётной записи один
-    clients: pc (Claude Code и браузер — devices.pc.proxy); остальные — по необходимости
+    os: Alpine 3.24
+    software: wireproxy 1.1.3 — бинарник из релиза github.com/windtf/wireproxy (версия
+              и SHA-256 — в services/wireproxy/install.sh); служба OpenRC под пользователем
+              wireproxy, журнал — /var/log/messages контейнера
+    udp: UDP через SOCKS5 работает неофициально — адресом пересылки прокси называет «::»,
+         клиент должен подставить адрес прокси сам
+    config: services/wireproxy/   # порядок работы — runbooks/wireproxy.md
+    nordvpn_key: на pc в secrets/nordvpn-wg.conf и в контейнере в /etc/wireproxy/nordvpn.conf;
+                 ключ у учётной записи один на все серверы
+    nord_server: pl320       # меняет services/wireproxy/nord-server set. Два подключения
+                             # NordLynx к одному серверу NordVPN не поддерживает
+    clients: pc (Claude Code и браузер); остальные — по необходимости
     ssh: нет; вход с хоста — pct enter. Claude проверяет снаружи — services/wireproxy/probe
     ip: 10.77.10.23
     addressing: dhcp-reservation
     dns_name: proxy-nord.home.xionix.xyz
     access: MAIN и клиенты WireGuard, без пароля
-    ports: {http: 3128/tcp, socks5: 1080/tcp, status: 9080/tcp}   # status — страница
-                             # состояния wireproxy (/metrics: сервер, последний handshake,
-                             # счётчики; ключей в ней нет); добавлена на этапе 21
-    exits: 1                 # один выход в NordVPN
+    ports: {http: 3128/tcp, socks5: 1080/tcp, status: 9080/tcp}   # status — /metrics, без ключей
+    exits: 1
   reverse-proxy:
     host: ninkear-m7
     guest: LXC (Caddy с модулем Cloudflare)
-    status: работает с 2026-12-16 (этап 16, guides/16-reverse-proxy.md). Контейнер создан
-            в 12:03, аренда на rb5009 — bound, host-name reverse-proxy. По веб-именам pve,
-            unifi, router-ui и switch-main-ui с pc — код 200 без -k, ha — 404, HTTP — 308 на
-            HTTPS (снято 2026-12-16 13:08). В 13:03 владелец перезагрузил сервер — контейнер
-            поднят pve-guests в 13:03:55, вслед за VM 100 и 122, имена ответили сами
+    onboot: true
     vmid: 124                # 100 + последний октет адреса MAIN
-    name: reverse-proxy      # имя контейнера и хоста; оно же — комментарий аренды на rb5009
-    mac: BC:24:11:77:10:24   # задаётся вручную (префикс Proxmox), eth0 на vmbr0 без тега
+    name: reverse-proxy      # имя контейнера и комментарий аренды
+    mac: BC:24:11:77:10:24
     resources: 1 ядро, 256 МБ RAM, swap 256 МБ, диск 2 ГБ на local-lvm; непривилегированный
-    os: Alpine 3.24 из шаблона alpine-3.24-default_20261105_amd64 (лежит в local)
-    software: Caddy — официальная сборка с caddyserver.com с модулем caddy-dns/cloudflare,
-              в /usr/local/bin (не пакет Alpine); на 2026-12-16 сборка — Caddy 2.11.9,
-              модуль 0.2.4 (проверено на pc; из контейнера версию Claude не читал — у claude
-              нет pct exec). Служба OpenRC caddy под пользователем caddy
-    config: services/reverse-proxy/   # Caddyfile, служба, install.sh, скрипты; порядок
-                             # работы — runbooks/reverse-proxy.md
-    cloudflare_token: только в контейнере, /etc/caddy/cloudflare.env (root:caddy, 640); на pc
-                      и в git его нет. Имя токена в Cloudflare — homenet-reverse-proxy; права —
-                      правка DNS и чтение зоны owned_domain, фильтр адреса — wan.public_ip
-    ssh: нет; вход с хоста — pct enter. Claude проверяет прокси снаружи (curl по веб-именам);
-         с pc на 10.77.10.24 открыты только 80 и 443/tcp, 22 и 2019 закрыты (2026-12-16)
+    os: Alpine 3.24
+    software: Caddy 2.11.9 — официальная сборка с caddyserver.com с модулем
+              caddy-dns/cloudflare 0.2.4, в /usr/local/bin; служба OpenRC под пользователем caddy
+    config: services/reverse-proxy/   # порядок работы — runbooks/reverse-proxy.md
+    cloudflare_token: только в контейнере, /etc/caddy/cloudflare.env; имя токена в Cloudflare —
+                      homenet-reverse-proxy, фильтр адреса — wan.public_ip
+    ssh: нет; вход с хоста — pct enter. Claude проверяет снаружи (curl по веб-именам)
     ip: 10.77.10.24
     addressing: dhcp-reservation
-    # 2026-12-17 (этап 23, шаг 9): через имя unifi WebSocket получал от UniFi 500 — Caddy 2.11
-    # передаёт HTTPS-бэкенду в Host его адрес, UniFi сверяет Host с Origin; страница входа
-    # открывалась, после входа интерфейс висел (заметил владелец). В Caddyfile в блок UniFi
-    # добавлено header_up Host {hostport}; на pc тестовым Caddy 2.11.9 — без строки 500,
-    # с ней 401, как напрямую. Proxmox (401 с любым Origin), WebFig и Home Assistant этим
-    # не затронуты. Владелец применил правку 2026-12-17 около 16:30 — через имя WebSocket 401,
-    # пять веб-имён 200 (снято с pc в 16:35), вход в UniFi через имя работает (со слов владельца).
-    ports: {https: 443/tcp, http: 80/tcp}   # 80 — только перенаправление на HTTPS; HTTP/3
-                             # (443/udp) в Caddyfile выключен
+    ports: {https: 443/tcp, http: 80/tcp}   # 80 — только перенаправление; HTTP/3 выключен
     certificate: "*.home.xionix.xyz"
-    certificate_now: Let's Encrypt, промежуточный центр YE2, ключ ECDSA P-256; выпущен
-                     2026-12-16, действует до 2027-03-16 (90 дней; снято с pc 2026-12-16).
-                     Caddy продлевает сам, примерно за 30 дней до конца — первое продление
-                     ждать в середине февраля 2027
-    backends_checked: 2026-12-16 с pc через тестовый Caddy той же сборки — Proxmox
-                      (10.77.10.20:8006, TLS 1.3), UniFi (10.77.10.22:11443, TLS 1.3), WebFig
-                      rb5009 и crs310 (443, TLS 1.2, ECDHE-RSA-AES256-GCM-SHA384) отвечают 200
+    certificate_now: Let's Encrypt, ECDSA P-256, действует до 2027-03-16; первое автопродление —
+                     середина февраля 2027
   sunshine:
     host: pc
-    status: установлен и работает до этапа 22 (ставил владелец) — пакет sunshine
-            2026.914.233613-3, служба пользователя app-dev.lizardbyte.app.Sunshine (включена) —
-            стартует с входом в сеанс; пока в LightDM никто не вошёл, Sunshine не запущен
-            (автовхода нет, devices.pc.session). Снято с ПК 2026-12-17 13:30
-    config: ~/.config/sunshine/sunshine.conf — capture x11, encoder nvenc (H.264, HEVC, AV1),
-            output_name DP-4; остальное по умолчанию, в том числе порты и доступ к веб-интерфейсу
-            только из частных сетей (адреса VPN к ним относятся). В репозитории не лежит
-    apps: [Desktop, Low Res Desktop, Steam Big Picture]   # apps.json, 2026-12-17
+    status: работает; служба пользователя — стартует с входом в сеанс (автовхода нет)
+    config: ~/.config/sunshine/sunshine.conf — capture x11, encoder nvenc, output_name DP-4;
+            в репозитории не лежит
     ports: {https: 47984/tcp, http: 47989/tcp, web: 47990/tcp, rtsp: 48010/tcp,
-            video: 47998/udp, control: 47999/udp, audio: 48000/udp}   # по умолчанию; TCP
-                             # слушаются на всех адресах (ss, 2026-12-17), UDP открываются на
-                             # время потока. Firewall на ПК нет (devices.pc.firewall)
-    address: pc.home.xionix.xyz   # так ПК добавляется в Moonlight: обнаружение (mDNS) через
-                             # VPN не работает. С самого ПК по имени: 47989 — 200, веб 47990 —
-                             # 401 без пароля (2026-12-17)
-    web: https://pc.home.xionix.xyz:47990/   # сертификат самоподписанный; логин и пароль —
-                             # у владельца. Здесь вводится PIN при привязке клиента
-    clients: [xio-mbp, xio-iph]   # привязанные клиенты Moonlight (sunshine_state.json,
-                             # имена). xio-iph привязан 2026-12-17 на шаге 3 гайда этапа 22;
-                             # поток с него шёл 14:02:13–14:03:13 (DP-4 2560x1440, HEVC, 15
-                             # Мбит/с) — из домашней сети: туннель WireGuard телефона в это
-                             # время не обновлялся (последний handshake 13:58). Через VPN
-                             # и из мобильной сети Sunshine не проверялся (decisions, этап 22)
-  # Wake-on-LAN для основного ПК (docs/design.md, «VPN»; requirements, U18). Гайд —
-  # guides/22-wake-on-lan-sunshine.md, порядок работы — runbooks/pc-remote.md.
-  wake-on-lan:
-    target: pc               # MAC — devices.pc.mac
-    status: заведено 2026-12-17 (этап 22, шаги 1–3 гайда) — скрипт на роутере (13:54, есть
-            в выгрузке), кнопка в Home Assistant (со слов владельца, снаружи не видно), привязка
-            телефона в Moonlight. Этап закрыт в тот же день решением владельца без шагов 4–6 —
-            сон и выключение ПК не проводились, пробуждение пакетом не проверено
-            (devices.pc.wake_on_lan, decisions)
+            video: 47998/udp, control: 47999/udp, audio: 48000/udp}
+    address: pc.home.xionix.xyz   # так ПК добавляется в Moonlight: mDNS через VPN не работает
+    web: https://pc.home.xionix.xyz:47990/   # здесь вводится PIN при привязке клиента
+    clients: [xio-mbp, xio-iph]
+  wake-on-lan:               # порядок работы — runbooks/pc-remote.md
+    target: pc
+    status: кнопка и скрипт заведены; пробуждение пакетом на деле не проверялось
     home_assistant:          # основной способ
-      integration: Wake on LAN (встроенная, настраивается в интерфейсе), даёт кнопку
-      broadcast_address: 10.77.10.255   # широковещательный адрес MAIN. Без него пакет ушёл
-                             # бы на 255.255.255.255 через основной интерфейс Home Assistant —
-                             # в IOT, мимо ПК
-      port: 9/udp            # по умолчанию
-    router_script:           # запасной способ, не зависит от сервера Proxmox
+      integration: Wake on LAN (встроенная), даёт кнопку
+      broadcast_address: 10.77.10.255   # без него пакет ушёл бы через IOT
+      port: 9/udp
+    router_script:           # запасной способ, не зависит от сервера
       host: rb5009
-      name: wake-pc          # /system/script; /tool/wol interface=vlan10-main — кадр Ethernet
-                             # типа 0x0842 на широковещательный MAC в MAIN (документация 7.25).
-                             # Заведён 2026-12-17 13:54, права read,write,test, владелец admin;
-                             # каждый запуск пишет в журнал «wake-pc: magic packet sent to pc».
-                             # Запускался трижды: в 13:54 по SSH с pc и в 13:58:36 и 13:58:40
-                             # из WebFig с телефона (вход admin с 10.77.99.11; телефон при
-                             # этом был в домашнем Wi-Fi, VPN — поверх него). run-count при
-                             # этом остался 0, last-started пуст (снято 14:05) — счётчику
-                             # не верить, смотреть журнал
+      name: wake-pc          # /tool/wol interface=vlan10-main; пишет в журнал «wake-pc: magic
+                             # packet sent to pc». run-count не считает — смотреть журнал
       run_from: WebFig или WinBox под admin — System → Scripts → Run Script; из терминала —
                 /system/script/run wake-pc
-  backups:
-    proxmox_host: devices/ninkear-m7/ в git, через scripts/snapshot.sh — etc/network/interfaces,
-                  etc/hosts, конфиги гостей etc/pve/qemu-server и etc/pve/lxc, pveversion;
-                  значение cipassword в конфигах гостей заменяется на <REDACTED> (с этапа 9)
-    routeros_text: devices/<имя>/export.rsc в git, через scripts/snapshot.sh (концы строк LF,
-                   первая строка без даты)
-    routeros_full: scripts/full-backup.sh — с паролем, вне git; запускает владелец после
-                   заметных изменений и до и после обновления RouterOS (runbooks/updates.md)
-    routeros_full_now: актуальные — after-stage-23, сняты 2026-12-17 14:48 первым настоящим
-                       запуском scripts/full-backup.sh — after-stage-23.backup на rb5009
-                       (47,6 КБ) и flash/after-stage-23.backup на crs310 (36,6 КБ; у свитча
-                       постоянное хранилище — каталог flash/), копии на pc —
-                       secrets/rb5009-after-stage-23.backup и secrets/crs310-after-stage-23.backup.
-                       Правила журнала на диск добавлены в 14:47:28, до бэкапа, — они в нём
-                       есть; после бэкапа конфигурация роутера и свитча не менялась (временные
-                       правила шага 7 сняты).
-                       Прежние, оставленные на устройствах, — after-stage-15 (2026-12-16 09:14;
-                       есть записи DNS, WireGuard и ключ wg-home, нет девяти аренд этапов
-                       16–21 и скрипта wake-pc); на pc их копий нет — 2026-12-17 14:15
-                       в secrets/ не было ни одного файла .backup, куда делись копии этапа 15,
-                       неизвестно. Более ранние (before-stage-07, -08, -12, -15, after-stage-12,
-                       -13) с устройств удалены на этапе 23.
-                       Восстановление роутера из бэкапа без ключа wg-home или его сброс меняют
-                       ключ сервера — профили клиентов выдаются заново (runbooks/vpn.md).
-                       Порядок восстановления — runbooks/backup-restore.md; сама загрузка
-                       бэкапа в устройство не пробовалась
-    wireguard_client_keys: только на pc, в secrets/wireguard/ (вне git) — по файлу на клиента;
-                       в бэкапах роутера их нет. Потерян файл — scripts/vpn.py apply создаст
-                       новый ключ, и профиль этому клиенту выдаётся заново
-    proxmox_guests: vzdump на локальный SSD ninkear-m7   # решение владельца; внешнего диска нет
-    proxmox_guests_now: два задания vzdump (/etc/pve/jobs.cfg, снято 2026-12-17 16:13), оба —
-                        snapshot, zstd, хранилище local, заметка {{guestname}}.
-                        backup-011e52ef-127f — каждую ночь в 03:00, все гости, кроме VM 122
-                        (all 1, exclude 122 — новые гости попадают сами), хранить 7 дневных
-                        и 4 недельных. backup-unifi-weekly — VM 122, воскресенье 03:30,
-                        хранить 3 последних. Первые архивы — VM 121 ночной 2026-12-17 03:00
-                        (2,44 ГБ за 40 с, VM работала, USB проброшен), остальные сняты
-                        вручную 2026-12-17 14:37–14:38 — VM 122 2,15 ГБ, контейнеры 123, 124
-                        и 212 — 14, 28 и 13 МБ. Архивы — /var/lib/vz/dump.
-                        Пробное восстановление 2026-12-17 — qmrestore ночного архива VM 121
-                        в VM 921 (--unique 1, local-lvm) за 84 с, сетевые карты и USB убраны,
-                        VM запущена, через 2 мин 22 с остановлена и удалена (журнал задач);
-                        ответ ha core info видел владелец. При удалении VM с --purge Proxmox
-                        удаляет и задание, в котором больше никого нет (исходники PVE 9.3.1)
-    unifi: VM 122 — недельным vzdump (выше); встроенный автобэкап и ручной файл —
-           services.unifi-controller.backup
-    restore: runbooks/backup-restore.md; проверено только восстановление гостя Proxmox
-    autostart_checked: 2026-12-17 сервер перезагружен в 15:50 — pve-guests к 15:51:44 сам
-                       поднял 121, 122, 123, 124 и 212; прокси и пять веб-имён ответили
+  backups:                   # порядок работы — runbooks/backup-restore.md
+    proxmox_host: devices/ninkear-m7/ в git через scripts/snapshot.sh; cipassword в конфигах
+                  гостей заменяется на <REDACTED>
+    routeros_text: devices/<имя>/export.rsc в git через scripts/snapshot.sh
+    routeros_full: scripts/full-backup.sh — с паролем, вне git; запускает владелец
+    routeros_full_now: after-stage-23 (2026-12-17) — на rb5009 в корне, на crs310 в flash/,
+                       копии на pc — secrets/<имя>-after-stage-23.backup
+    wireguard_client_keys: только на pc, в secrets/wireguard/; в бэкапах роутера их нет
+    proxmox_guests: vzdump на локальный SSD ninkear-m7, /var/lib/vz/dump
+    proxmox_guests_now: backup-011e52ef-127f — каждую ночь в 03:00, все гости, кроме VM 122,
+                        7 дневных и 4 недельных; backup-unifi-weekly — VM 122, воскресенье
+                        03:30, 3 последних. Оба — snapshot, zstd, хранилище local.
+                        При удалении VM с --purge Proxmox удаляет и опустевшее задание
+    unifi: services.unifi-controller.backup
+    restore: проверено только восстановление гостя Proxmox
 
-# Появится позже (docs/requirements.md, раздел 5)
+# Появится позже (docs/plan.md, раздел «Позже»)
 planned:
   - what: GPON-стик ODI от провайдера
     connected_to: rb5009/sfp-sfpplus1
@@ -1416,7 +779,7 @@ planned:
     vlan: IOT
     connected_to: TBD
   - what: ТВ, PlayStation и т. п.
-    vlan: TBD                # MAIN или IOT — решается, когда появятся (requirements, U20)
+    vlan: TBD                # MAIN или IOT — решается, когда появятся
     connected_to: TBD
   - what: внешний диск для бэкапов гостей Proxmox
     connected_to: ninkear-m7

@@ -45,7 +45,7 @@ address=${HOMENET_ADDRESS:-$(inv '.devices[strenv(dev)].ip')}
 
 known_hosts=$repo/devices/$dev/known_hosts
 [[ -r $key ]] || die "нет ключа $key"
-[[ -r $known_hosts ]] || die "нет $known_hosts — ключ хоста не записан (guides/05, «Если не получилось»)"
+[[ -r $known_hosts ]] || die "нет $known_hosts — ключ хоста не записан (guides/05-ssh-keys-snapshot.md, «Если не получилось»)"
 
 # -F /dev/null: личный ~/.ssh/config не влияет. RouterOS отдаёт строки с CRLF — CR убирается.
 ssh -F /dev/null -n \

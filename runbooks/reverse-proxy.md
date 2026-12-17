@@ -72,7 +72,7 @@ for n in pve unifi router-ui switch-main-ui; do curl --noproxy '*' -s -m 10 -o /
 
 `install.sh` ставит свежую сборку Caddy с caddyserver.com и обновляет пакеты Alpine;
 перезапуск — секунды. Проверка: строка `=== Caddy v…`, затем у всех имён `200`. Новую версию
-записать в `inventory.yaml` (`services.reverse-proxy.version`).
+записать в `inventory.yaml` (`services.reverse-proxy.software`).
 
 ## Страница открывается, а после входа висит
 
