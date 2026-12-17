@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# Датчики Qingping: аренды на роутере и вход в брокер MQTT.
+#
+#   services/qingping/sensor add <имя> [MAC]   закрепить аренду только что подключённого датчика
+#   services/qingping/sensor status            все датчики: аренда, адрес, интернет, брокер
+#
+# Имена, адреса и интернет — из inventory.yaml: устройства devices.air-monitor-*.
+#
+# add    пишет на роутер под admin (ssh rb5009). Находит в IOT динамическую аренду датчика
+#        (имя в DHCP «Qingping…» или MAC 58:2D:34:…), заменяет её закреплённой — с адресом
+#        и, если у устройства internet: true, со списком iot-internet — и на час даёт интернет
+#        адресу, на котором датчик сидит сейчас. На свой адрес датчик переходит сам за полчаса
+#        или сразу после перезапуска. Новых датчиков в сети несколько — нужен MAC вторым
+#        аргументом. Занятые имя или адрес не трогает.
+# status только читает (ssh rb5009, ssh pve). Код возврата 0 — все датчики на своих адресах
+#        и входили в брокер, 1 — нет.
+#
+# Запускает владелец на основном ПК. Нужен yq (пакет go-yq). Порядок работы —
+# guides/20-mqtt-qingping.md и runbooks/iot-device.md.
+
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+inventory=$repo/inventory.yaml
+
+die() { echo "sensor: $*" >&2; exit 1; }
+command -v yq >/dev/null || die "не найден yq — sudo pacman -S go-yq"
+
+inv() { yq -r "$1" "$inventory"; }
+router() { ssh -n rb5009 "$1" | tr -d '\r'; }
+
+names=$(inv '.devices | keys | .[] | select(test("^air-monitor-"))')
+[[ -n $names ]] || die "в inventory.yaml нет устройств devices.air-monitor-*"
+internet_list=$(inv '.vlans.IOT.internet_list')
+broker_ct=$(inv '.services."mqtt-broker".vmid')
+
+is_mac() { [[ $1 =~ ^([0-9A-F]{2}:){5}[0-9A-F]{2}$ ]]; }
+is_iot_ip() { [[ $1 =~ ^10\.77\.20\.[0-9]{1,3}$ ]]; }
+
+cmd_add() {
+    local name=${1:-} mac=${2:-} ip internet rows new count cur lists=""
+    grep -qxF -- "$name" <<<"$names" ||
+        die "имени '$name' нет в inventory.yaml; есть: $(echo $names)"
+    [[ -z $mac ]] || is_mac "$mac" || die "MAC записан не так: '$mac' (нужно 58:2D:34:AA:BB:CC)"
+    ip=$(NAME=$name inv '.devices[strenv(NAME)].ip')
+    internet=$(NAME=$name inv '.devices[strenv(NAME)].internet')
+    is_iot_ip "$ip" || die "у $name в inventory.yaml адрес не из IOT: '$ip'"
+
+    rows=$(router ":put (\"name-used \" . [:len [/ip/dhcp-server/lease/find where comment=$name]]); :put (\"ip-used \" . [:len [/ip/dhcp-server/lease/find where address=$ip]]); :foreach l in=[/ip/dhcp-server/lease/find where server=iot dynamic] do={:put (\"new \" . [/ip/dhcp-server/lease/get \$l mac-address] . \" \" . [/ip/dhcp-server/lease/get \$l address] . \" \" . [/ip/dhcp-server/lease/get \$l host-name])}")
+    grep -qx 'name-used 0' <<<"$rows" ||
+        die "аренда с именем $name на роутере уже есть (или роутер не ответил) — services/qingping/sensor status"
+    grep -qx 'ip-used 0' <<<"$rows" || die "адрес $ip на роутере уже закреплён за другой арендой"
+
+    new=$(grep '^new ' <<<"$rows" | cut -d' ' -f2- || true)
+    if [[ -n $mac ]]; then
+        new=$(grep "^$mac " <<<"$new" || true)
+    else
+        new=$(grep -i -e '^58:2D:34:' -e ' qingping' <<<"$new" || true)
+    fi
+    count=$(grep -c . <<<"$new" || true)
+    if [[ $count != 1 ]]; then
+        echo "sensor: нужна ровно одна новая аренда датчика в IOT, найдено: $count" >&2
+        [[ -z $new ]] || echo "$new" >&2
+        if [[ $count == 0 ]]; then
+            echo "  датчик не вошёл в GS-IoT (или уже закреплён — services/qingping/sensor status)" >&2
+        else
+            echo "  повторите с MAC нужного датчика: services/qingping/sensor add $name <MAC>" >&2
+        fi
+        exit 1
+    fi
+    read -r mac cur _ <<<"$new"
+    is_mac "$mac" && is_iot_ip "$cur" || die "не разобрал строку аренды: '$new'"
+
+    [[ $internet != true ]] || lists=" address-lists=$internet_list"
+    local script="/ip/dhcp-server/lease/remove [find server=iot dynamic mac-address=$mac]; /ip/dhcp-server/lease/add server=iot mac-address=$mac address=$ip$lists comment=$name"
+    [[ $internet != true ]] || script+="; /ip/firewall/address-list/remove [find list=$internet_list address=$cur comment~\"^temp\"]; /ip/firewall/address-list/add list=$internet_list address=$cur timeout=1h comment=\"temp: $name\""
+    router "$script"
+
+    echo "ГОТОВО: $name — MAC $mac, аренда закреплена на $ip."
+    if [[ $internet == true ]]; then
+        echo "Сейчас датчик на $cur, интернет этому адресу дан на час."
+    else
+        echo "Сейчас датчик на $cur."
+    fi
+    echo "На $ip он перейдёт сам за полчаса или сразу после перезапуска."
+}
+
+cmd_status() {
+    local rows log name mac ip want internet lease state active id last net ok=0 seen=0 total=0 rest
+    local table=$'ИМЯ\tMAC ДЛЯ HA\tАДРЕС\tАРЕНДА\tИНТЕРНЕТ\tПОСЛЕДНИЙ ВХОД В БРОКЕР\n'
+    rows=$(router ":foreach l in=[/ip/dhcp-server/lease/find where server=iot] do={:put (\"L \" . [/ip/dhcp-server/lease/get \$l dynamic] . \" \" . [/ip/dhcp-server/lease/get \$l mac-address] . \" \" . [/ip/dhcp-server/lease/get \$l address] . \" \" . [/ip/dhcp-server/lease/get \$l status] . \" [\" . [/ip/dhcp-server/lease/get \$l active-address] . \"] [\" . [/ip/dhcp-server/lease/get \$l comment] . \"] \" . [/ip/dhcp-server/lease/get \$l host-name])}; :foreach a in=[/ip/firewall/address-list/find where list=$internet_list] do={:put (\"A \" . [/ip/firewall/address-list/get \$a address])}")
+    grep -q '^L ' <<<"$rows" || die "роутер не ответил"
+    log=$(ssh -n pve "pct exec $broker_ct -- grep -i 'as qingping-' /var/log/mosquitto/mosquitto.log" 2>/dev/null || true)
+
+    while read -r name; do
+        total=$((total + 1))
+        want=$(NAME=$name inv '.devices[strenv(NAME)].ip')
+        internet=$(NAME=$name inv '.devices[strenv(NAME)].internet')
+        lease=$(grep -F " [$name] " <<<"$rows" | head -1 || true)
+        if [[ -z $lease ]]; then
+            table+="$name"$'\t—\t—\tнет\t—\t—\n'
+            continue
+        fi
+        read -r _ _ mac ip state active _ <<<"$lease"
+        active=${active//[\[\]]/}
+        id=${mac//:/}
+        if grep -qx "A ${active:-none}" <<<"$rows"; then net=есть; else net=нет; fi
+        last=$(grep -i "as qingping-$id " <<<"$log" | tail -1 | cut -d' ' -f1 | sed 's/:$//' || true)
+        [[ -z $last ]] || seen=$((seen + 1))
+        if [[ $state == bound && $active == "$want" ]] && { [[ $internet != true ]] || [[ $net == есть ]]; }; then
+            ok=$((ok + 1))
+        fi
+        table+="$name"$'\t'"$id"$'\t'"${active:-—}"$'\t'"$state"$'\t'"$net"$'\t'"${last:-нет}"$'\n'
+    done <<<"$names"
+    printf '%s' "$table" | column -t -s $'\t'
+
+    rest=$(grep '^L true ' <<<"$rows" | grep -i -e '^L true 58:2D:34:' -e '\] qingping' | cut -d' ' -f3,4,8- || true)
+    if [[ -n $rest ]]; then
+        echo
+        echo "В IOT есть датчики без закреплённой аренды (MAC, адрес, имя в DHCP):"
+        echo "$rest"
+    fi
+    echo
+    echo "На своих адресах: $ok из $total. Входили в брокер: $seen из $total."
+    [[ $ok == "$total" && $seen == "$total" ]]
+}
+
+case ${1:-} in
+    add) shift; cmd_add "$@" ;;
+    status) cmd_status ;;
+    *) sed -n '2,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac

@@ -117,6 +117,14 @@ add address=10.77.20.11 address-lists=iot-internet comment=slzb-mr5u \
     mac-address=72:AF:09:BD:E2:7C server=iot
 add address=10.77.20.12 comment=mqtt-broker mac-address=BC:24:11:77:20:12 \
     server=iot
+add address=10.77.20.100 address-lists=iot-internet comment=\
+    air-monitor-lounge mac-address=58:2D:34:71:82:36 server=iot
+add address=10.77.20.101 address-lists=iot-internet comment=\
+    air-monitor-kitchen mac-address=58:2D:34:71:82:AC server=iot
+add address=10.77.20.102 address-lists=iot-internet comment=\
+    air-monitor-bedroom mac-address=58:2D:34:71:82:AA server=iot
+add address=10.77.20.103 address-lists=iot-internet comment=\
+    air-monitor-office-sus mac-address=58:2D:34:71:82:71 server=iot
 /ip dns
 set allow-remote-requests=yes servers=1.1.1.1,9.9.9.9
 /ip firewall filter

@@ -29,17 +29,20 @@
 # VM Home Assistant (IOT и MAIN), открывается по имени ha; тестовой VM 100 больше нет.
 # С этапа 18 в IOT — SLZB-MR5U (Zigbee, Zigbee2MQTT) и контейнер брокера MQTT; с этапа 19
 # радио 2 в SLZB — Thread border router, он объявляет в IOT префикс IPv6 (services.
-# thread-border-router), в Home Assistant — Matter Server.
+# thread-border-router), в Home Assistant — Matter Server. С этапа 20 в IOT — датчики воздуха
+# Qingping (четыре из пяти, devices.air-monitor-*): шлют данные в брокер MQTT, в Home
+# Assistant их разбирает сторонняя интеграция из Marketplace.
 
-updated: 2026-12-16
-state: целевой план; применены этапы 3–19 (стартовая конфигурация RB5009 и CRS310,
+updated: 2026-12-17
+state: целевой план; применены этапы 3–20 (стартовая конфигурация RB5009 и CRS310,
        SSH по ключам, scripts/snapshot.sh; на RB5009 — VLAN, шлюзы, DHCP, NTP, PoE по портам,
        firewall, NAT и сервисы управления; на CRS310 — VLAN, trunk, адрес в MAIN, сервисы
        управления; основной ПК — в MAIN; сервер Proxmox — в MAIN, bridge VLAN-aware; VM
        контроллера UniFi; первая точка Wi-Fi, сети GS и GS-IoT; setup-сеть разобрана;
        кабель провайдера — в RB5009, старый роутер выведен; внутренние имена; WireGuard;
        reverse proxy с wildcard-сертификатом; Home Assistant; SLZB-MR5U с Zigbee2MQTT
-       и брокером MQTT; Thread border router и Matter Server)
+       и брокером MQTT; Thread border router и Matter Server; датчики Qingping в брокере
+       MQTT и Home Assistant — четыре из пяти)
 
 wan:
   type: dhcp
@@ -672,19 +675,83 @@ devices:
     addressing: dhcp          # динамический пул MAIN
     connected_to: Wi-Fi; кабелем — куда нужно при настройке и проверках (владелец, 2026-12-15)
 
-  qingping-air-monitor-2:
+  # Датчики воздуха Qingping Air Monitor 2 — пять штук (владелец, 2026-12-17). Код модели
+  # CGS2, протокол MQTT — JSON (developer.qingping.co, 2026-12-16). Подключены на этапе 20
+  # (2026-12-17) четыре; air-monitor-office-gus владелец подключит позже. Общее для всех:
+  #   - данные идут в локальный брокер MQTT: iot-mqtt.home.xionix.xyz, порт 1883, пользователь
+  #     qingping (один на все датчики), темы qingping/<MAC>/up и qingping/<MAC>/down —
+  #     значения портала Qingping по умолчанию;
+  #   - настройка брокера приходит на датчик через облако Qingping (developer.qingping.co,
+  #     Private Configuration, настройка homenet); датчики привязаны в приложении Qingping
+  #     Home. Модель на портале — «Qingping Air Monitor»: отдельного пункта для Air Monitor 2
+  #     там нет, интервалы для неё на портале не задаются. Сменить настройку потом можно
+  #     только через сброс датчика к заводским;
+  #   - в Home Assistant — интеграция mash2k3/qingping_cgs1 из Marketplace, модель CGS2;
+  #     как часто идут показания — число Update Interval у устройства (5–300 с, по
+  #     умолчанию 300);
+  #   - интернет оставлен насовсем (владелец, 2026-12-17): на экране погода, приложение,
+  #     обновления; без интернета датчик не проверялся. Соединение с облаком Qingping
+  #     датчик держит и после настройки своего брокера (161.117.178.131:11883, снято
+  #     2026-12-17 у air-monitor-lounge);
+  #   - имя устройства здесь = comment аренды на роутере; адрес и интернет аренде ставит
+  #     services/qingping/sensor по этим полям. Гайд — guides/20-mqtt-qingping.md.
+  # MAC — из аренд на роутере (2026-12-17 11:09), имя в DHCP у всех — Qingping-Air-Monitor;
+  # прошивка — со слов владельца.
+  air-monitor-lounge:
     model: Qingping Air Monitor 2
-    role: датчик воздуха, Wi-Fi
-    status: есть
-    firmware: TODO
-    mac: TODO
+    role: датчик воздуха, Wi-Fi; гостиная
+    firmware: 4.5.6_0175
+    mac: 58:2D:34:71:82:36
     ip: 10.77.20.100
     addressing: dhcp-reservation
     vlan: IOT
-    internet: true           # сейчас работает через своё облако (requirements, U21)
-    planned: отправка данных в локальный MQTT-брокер (iot-mqtt.home.xionix.xyz); настройка
-             приходит на датчик через облако Qingping — после неё проверить, можно ли
-             забрать интернет
+    internet: true
+    connected_to: Wi-Fi (сеть GS-IoT)
+
+  air-monitor-kitchen:
+    model: Qingping Air Monitor 2
+    role: датчик воздуха, Wi-Fi; кухня
+    firmware: 4.5.6_0175
+    mac: 58:2D:34:71:82:AC
+    ip: 10.77.20.101
+    addressing: dhcp-reservation
+    vlan: IOT
+    internet: true
+    connected_to: Wi-Fi (сеть GS-IoT)
+
+  air-monitor-bedroom:
+    model: Qingping Air Monitor 2
+    role: датчик воздуха, Wi-Fi; спальня
+    firmware: 4.5.6_0175
+    mac: 58:2D:34:71:82:AA
+    ip: 10.77.20.102
+    addressing: dhcp-reservation
+    vlan: IOT
+    internet: true
+    connected_to: Wi-Fi (сеть GS-IoT)
+
+  air-monitor-office-sus:
+    model: Qingping Air Monitor 2
+    role: датчик воздуха, Wi-Fi; кабинет sus
+    firmware: 4.5.6_0175
+    mac: 58:2D:34:71:82:71
+    ip: 10.77.20.103
+    addressing: dhcp-reservation
+    vlan: IOT
+    internet: true
+    connected_to: Wi-Fi (сеть GS-IoT)
+
+  air-monitor-office-gus:
+    model: Qingping Air Monitor 2
+    role: датчик воздуха, Wi-Fi; кабинет gus
+    status: есть, в сеть не заведён — на этапе 20 его не было под рукой; владелец подключит
+            позже по гайду этапа 20 (пункты 1–3 шага 2, пункт 2 шага 3, пункты 4–6 шага 4)
+    firmware: TODO
+    mac: TODO
+    ip: 10.77.20.104
+    addressing: dhcp-reservation
+    vlan: IOT
+    internet: true
     connected_to: Wi-Fi (сеть GS-IoT)
 
   old-router:
@@ -704,7 +771,7 @@ devices:
               8729, на запросы HTTP и HTTPS ответа не было (с pc через local_proxy, 2026-12-15)
     lan_clients_seen: 2026-12-15 15:25 в его сети, кроме rb5009, отвечало одно устройство —
                       192.168.0.105, MAC CC:4D:75:7B:29:2B (префикс Xiaomi, открыт 80/tcp);
-                      что это — неизвестно, возможно qingping-air-monitor-2. Список клиентов
+                      что это — неизвестно, возможно, один из датчиков Qingping. Список клиентов
                       с самого роутера на этапе 13 не записан
 
 # Клиенты без закреплённого порта
@@ -944,7 +1011,9 @@ services:
     auth: анонимный вход запрещён; пользователи — /etc/mosquitto/passwd в контейнере (хеши,
           ведёт mqtt-user), пароли — у владельца, вне git. Права на темы — файл acl, чего
           нет в нём, то запрещено
-    users: [homeassistant, zigbee2mqtt]   # кто заведён; права каждого — services/mqtt-broker/acl
+    users: [homeassistant, zigbee2mqtt, qingping]   # кто заведён; права каждого —
+                             # services/mqtt-broker/acl. qingping — с этапа 20, один на все
+                             # датчики Qingping (со слов владельца, снаружи не видно)
     ssh: нет; вход с хоста — pct enter. Claude проверяет снаружи — services/mqtt-broker/probe
   zigbee:
     host: slzb-mr5u          # радио 1

@@ -14,3 +14,13 @@ topic readwrite #
 user zigbee2mqtt
 topic readwrite zigbee2mqtt/#
 topic readwrite homeassistant/#
+
+# Датчики Qingping (Air Monitor 2, пять штук): шлют данные в qingping/<MAC>/up и читают
+# команды из qingping/<MAC>/down — темы по умолчанию на портале Qingping, их же ждёт интеграция
+# в Home Assistant. Пароль вводится на сайте Qingping и известен его облаку, поэтому писать
+# в down (там есть и команда смены сервера MQTT) и куда-либо ещё этот пользователь не может.
+# Пользователь один на все датчики, вместо MAC — «+»: настройка MQTT на портале Qingping общая,
+# логин и пароль в ней одни. Цена — датчик может писать в тему соседа.
+user qingping
+topic write qingping/+/up
+topic read qingping/+/down
