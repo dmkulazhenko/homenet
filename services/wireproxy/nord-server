@@ -115,8 +115,8 @@ def read_key_file(path):
     try:
         text = path.read_text()
     except OSError as e:
-        die(f"не читается {path} ({e.strerror}) — положите туда конфиг WireGuard от NordVPN:\n"
-            f"  install -D -m 600 ~/.config/wireproxy/nord-wg.conf {path}")
+        die(f"не читается {path} ({e.strerror}) — положите туда конфиг WireGuard от NordVPN, "
+            "права 600 (runbooks/wireproxy.md, «Сменить ключ NordVPN»)")
     key = endpoint = None
     for line in text.splitlines():
         m = re.match(r"\s*(\w+)\s*=\s*(.+?)\s*$", line)

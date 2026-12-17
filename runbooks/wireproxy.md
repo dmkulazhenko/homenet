@@ -1,7 +1,7 @@
 # Прокси в NordVPN: пользование, сервер, обновление
 
-Как устроено — `docs/design.md`, «Прокси в NordVPN». Здесь — как с ним работать. Как контейнер
-создавался — `guides/21-wireproxy.md`.
+Как устроено — `docs/design.md`, «Прокси в NordVPN». Здесь — как с ним работать. Как собрать
+контейнер заново — «Восстановить с нуля» в конце.
 
 ## Коротко
 
@@ -133,7 +133,7 @@ version …`, затем `probe` — `Всё в порядке.` Новую ве
 
 ## Если прокси лежит
 
-Своего прокси на ПК нет (удалён на этапе 21), поэтому вместе с домашним прокси пропадает
+Своего прокси на ПК нет, поэтому вместе с домашним прокси пропадает
 и Claude Code. Сначала — без него:
 
 ```
@@ -171,7 +171,110 @@ rm -f /tmp/wireproxy-pc.conf
 
 ## Восстановить с нуля
 
-Быстрее всего — из ночного архива `vzdump` (`runbooks/backup-restore.md`, «Гость Proxmox»).
-Архива нет — шаги 1 и 2 гайда `guides/21-wireproxy.md` (без строки с арендой, если она на
-роутере осталась) собирают контейнер заново за пять минут. Нужен только
-`secrets/nordvpn-wg.conf`.
+Быстрее всего — из ночного архива `vzdump` (`runbooks/backup-restore.md`, «Гость Proxmox из архива»).
+Архива нет — контейнер собирается заново за пять минут. Нужен только
+`secrets/nordvpn-wg.conf`; нет и его — свежий конфиг из кабинета NordVPN («Сменить ключ
+NordVPN»).
+
+Пока прокси нет, Claude Code не отвечает: команды — в обычном терминале ПК. Запущен временный
+прокси на ПК («Если прокси лежит») — до пункта 3 остановить его и вернуть адрес
+в `settings.json`: он сидит на том же сервере NordVPN.
+
+**1. Остатки и аренда.** Прежний контейнер ещё числится на сервере — удалить:
+
+```
+ssh pve 'pct stop 123; pct destroy 123'
+```
+
+Аренда на роутере обычно уже есть — проверить, что строка на месте:
+
+```
+ssh rb5009 '/ip/dhcp-server/lease/print where comment=wireproxy'
+```
+
+Строки нет — добавить:
+
+```
+ssh rb5009 '/ip/dhcp-server/lease/add server=main mac-address=BC:24:11:77:10:23 address=10.77.10.23 comment=wireproxy'
+```
+
+**2. Контейнер и wireproxy.** Создаёт из шаблона контейнер 123, ставит в него wireproxy со
+службой и конфигом из репозитория:
+
+```
+cd ~/work/dmkulazhenko/homenet
+scp -qr services/wireproxy pve:/root/
+ssh pve 'bash -s' <<'EOF'
+set -eu
+ID=123; MAC=BC:24:11:77:10:23; D=/root/wireproxy
+TPL=alpine-3.24-default_20261105_amd64.tar.xz
+stop() { echo "СТОП: $*" >&2; exit 1; }
+[ ! -e /etc/pve/lxc/$ID.conf ] && [ ! -e /etc/pve/qemu-server/$ID.conf ] || stop "номер $ID занят"
+[ -s /var/lib/vz/template/cache/$TPL ] || stop "нет шаблона $TPL"
+pct create $ID local:vztmpl/$TPL --hostname wireproxy --ostype alpine --unprivileged 1 \
+    --cores 1 --memory 256 --swap 256 --rootfs local-lvm:2 \
+    --net0 "name=eth0,bridge=vmbr0,hwaddr=$MAC,ip=dhcp" --onboot 1
+pct start $ID
+for i in $(seq 20); do
+    pct exec $ID -- ip -4 addr show eth0 </dev/null | grep -q 'inet 10\.77\.10\.23/' && break
+    sleep 3
+done
+pct exec $ID -- ip -4 addr show eth0 </dev/null
+pct exec $ID -- ip -4 addr show eth0 </dev/null | grep -q 'inet 10\.77\.10\.23/' || stop "у контейнера нет адреса 10.77.10.23"
+pct exec $ID -- mkdir -p $D </dev/null
+for f in install.sh wireproxy.conf wireproxy.initd set-wg-config; do
+    pct push $ID $D/$f $D/$f
+done
+pct exec $ID -- sh $D/install.sh </dev/null
+pct exec $ID -- rm -rf $D </dev/null
+rm -rf $D
+EOF
+ssh rb5009 '/ip/dhcp-server/lease/print where comment=wireproxy'
+```
+
+Проверка: у `eth0` адрес 10.77.10.23/24; `=== wireproxy, version 1.1.3` (версия — из
+`install.sh`), `ГОТОВО: wireproxy установлен; служба не запущена: нет ключа и сервера
+NordVPN — …`; аренда `wireproxy` — без флага `D`, `bound`.
+
+**3. Ключ и сервер NordVPN, проверка.** Собирает файл туннеля с сервером, записанным
+в `inventory.yaml`, кладёт его в контейнер — служба запускается; затем проверяет прокси:
+
+```
+cd ~/work/dmkulazhenko/homenet
+services/wireproxy/nord-server set "$(yq -r .services.wireproxy.nord_server inventory.yaml)"
+sleep 10
+services/wireproxy/probe
+```
+
+Проверка: `Сервер: pl….nordvpn.com (…)`, `ГОТОВО: файл принят, wireproxy перезапущен (…)`;
+`probe` — пять строк `ok` и `Всё в порядке.` Затем перезапустить Claude Code.
+
+Если не так:
+
+- **«СТОП: номер 123 занят»** — остался прежний контейнер: команда удаления из пункта 1.
+- **«СТОП: нет шаблона»** —
+  `ssh pve 'pveam update && pveam download local alpine-3.24-default_20261105_amd64.tar.xz'`
+  и повторить блок. Такого имени в списке уже нет (`ssh pve 'pveam available --section system
+  | grep alpine'`) — скачать свежий шаблон Alpine и вписать его имя в `TPL=`; на другой версии
+  Alpine `install.sh` не запускался (не проверено). Новое имя — в `inventory.yaml`
+  (`devices.ninkear-m7.storage`).
+- **«СТОП: у контейнера нет адреса 10.77.10.23»** —
+  `ssh rb5009 '/ip/dhcp-server/lease/print where server=main'` (есть ли аренда `wireproxy`),
+  затем `ssh pve 'pct reboot 123'`, через полминуты
+  `ssh pve 'pct exec 123 -- ip -4 addr show eth0'`; адрес верный — дальше как в следующем
+  пункте.
+- **«СТОП: пакеты Alpine недоступны»** или блок оборвался после создания контейнера — блок
+  «Обновить wireproxy и Alpine» (без строки с `probe`), затем пункт 3.
+- **«СТОП: релиз wireproxy … не скачался»** — скачать архив на ПК (версия — `VERSION`
+  из `install.sh`), установка возьмёт его вместо GitHub:
+  `curl -fL -o services/wireproxy/wireproxy_linux_amd64.tar.gz https://github.com/windtf/wireproxy/releases/download/v1.1.3/wireproxy_linux_amd64.tar.gz`,
+  затем блок «Обновить wireproxy и Alpine» (без строки с `probe`). Архив в git не попадёт
+  (он в `.gitignore`).
+- **«СТОП: контрольная сумма … не совпала»** — архив не тот, что записан в `install.sh`: не
+  ставить, сверить `SHA256` с `checksums.txt` релиза.
+- **`nord-server: API NordVPN не ответил`** — если в этом терминале задан `HTTPS_PROXY`, он
+  ведёт на неработающий прокси:
+  `env -u HTTPS_PROXY -u https_proxy services/wireproxy/nord-server set …`.
+- **`nord-server`: сервер не в сети или его нет в списке** — `services/wireproxy/nord-server
+  set` возьмёт лучший сервер той же страны; новый сервер записать в `inventory.yaml`
+  (`services.wireproxy.nord_server`).

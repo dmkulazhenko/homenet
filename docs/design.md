@@ -138,8 +138,8 @@ PoE:
 - Конфигурация рассчитана сразу на четыре точки (R5).
 - Страна для настроек радио — `wifi.country`; от неё зависят разрешённые каналы и мощность.
 - В Network 11 часть настроек называется иначе (Multicast Enhancement — Multicast to Unicast,
-  Multicast and Broadcast Control — Multicast Filtering); соответствие — таблица в шаге 6
-  `guides/11-wifi-first-aps.md`.
+  Multicast and Broadcast Control — Multicast Filtering); соответствие —
+  `runbooks/unifi-updates.md`, «Настройки сетей Wi-Fi в контроллере».
 
 Контроллер — UniFi OS Server в отдельной VM на Proxmox (`services.unifi-controller`):
 
@@ -354,7 +354,8 @@ wireproxy в отдельном контейнере на Proxmox (`services.wir
 
 - Bridge Proxmox — VLAN-aware: хост и гости MAIN работают без тега, интерфейс Home Assistant
   в IOT и контейнер брокера MQTT — с тегом. Адрес хоста — DHCP на самом bridge.
-- У виртуальных интерфейсов гостей фиксированные MAC — на них закреплены аренды DHCP.
+- У виртуальных интерфейсов гостей фиксированные MAC — на них закреплены аренды DHCP
+  (`pct set --net0` без `hwaddr` выдаёт гостю новый MAC).
 - Firewall Proxmox на интерфейсах Home Assistant не включается: он мешает Matter.
 - В VM Home Assistant проброшен USB-адаптер Bluetooth сервера.
 - Памяти сервера (16 ГБ) хватает: Home Assistant — 4 ГБ, UniFi — до 4 ГБ, контейнеры — доли ГБ.
@@ -477,6 +478,8 @@ wireproxy в отдельном контейнере на Proxmox (`services.wir
 - **Home Assistant соединяет MAIN и IOT:** его взлом открывает дорогу в MAIN.
 - **Zigbee, Thread и Matter на живых устройствах не проверены** (U1): ни одного устройства не
   привязано. Не выяснено, нужен ли телефону интернет при привязке Matter — в `GS-IoT` его нет.
+- **Интеграцию SMLIGHT SLZB в Home Assistant не добавлять:** обновление радио из неё на
+  SLZB-OS 3.4.x стирает сеть Zigbee в радио.
 - **Border router в SLZB-MR5U** в SLZB-OS 3.4.x помечен beta. Его REST и порт радио защищены
   только списком адресов: узел IOT, присвоивший адрес Home Assistant, их пройдёт.
 

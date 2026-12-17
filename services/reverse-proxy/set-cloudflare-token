@@ -1,6 +1,6 @@
 #!/bin/sh
 # Записывает токен Cloudflare для Caddy в /etc/caddy/cloudflare.env и проверяет его.
-# В контейнере reverse-proxy лежит как /usr/local/sbin/set-cloudflare-token.
+# В контейнере reverse-proxy лежит как /usr/local/bin/set-cloudflare-token.
 #
 #   ssh -t pve 'pct exec 124 -- set-cloudflare-token'
 #

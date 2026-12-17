@@ -16,7 +16,7 @@
 #        и входили в брокер, 1 — нет.
 #
 # Запускает владелец на основном ПК. Нужен yq (пакет go-yq). Порядок работы —
-# guides/20-mqtt-qingping.md и runbooks/iot-device.md.
+# runbooks/iot-device.md.
 
 set -euo pipefail
 

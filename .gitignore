@@ -7,5 +7,5 @@ secrets/
 # Личные заметки владельца в корне — в них бывают пароли (CLAUDE.md, правило 6)
 /notes.txt
 
-# Архив релиза wireproxy, если его качали на ПК (guides/21-wireproxy.md, развилка 1е)
+# Архив релиза wireproxy, если его качали на ПК (runbooks/wireproxy.md, «Восстановить с нуля»)
 services/wireproxy/wireproxy_linux_amd64.tar.gz

@@ -22,47 +22,49 @@ git: `git show 4be4134:docs/plan.md`.
 |---|---|---|---|
 | 0–2 | Требования, дизайн, план | 12-15 | `docs/requirements.md`, `docs/design.md`, `docs/decisions.md` |
 | 3–4 | RB5009 и CRS310: первое включение | 12-15 | RouterOS 7.25.3, чистая конфигурация |
-| 5 | SSH по ключам, `scripts/snapshot.sh` | 12-15 | пользователи `admin` и `claude`, `scripts/ros.sh`; гайд 05 |
-| 6–8 | VLAN, DHCP, firewall, NAT, trunk | 12-15 | `devices/rb5009/`, `devices/crs310/`; гайд 07 |
-| 9 | Proxmox в новой сети | 12-15 | `scripts/pve.sh`, `devices/ninkear-m7/`; гайд 09 |
-| 10 | Контроллер UniFi | 12-15 | VM 122; гайд 10, `runbooks/unifi-updates.md` |
-| 11 | Wi-Fi: первая точка | 12-15 | `ap1`, сети `GS` и `GS-IoT`; гайд 11 |
+| 5 | SSH по ключам, `scripts/snapshot.sh` | 12-15 | пользователи `admin` и `claude`, `scripts/ros.sh` |
+| 6–8 | VLAN, DHCP, firewall, NAT, trunk | 12-15 | `devices/rb5009/`, `devices/crs310/` |
+| 9 | Proxmox в новой сети | 12-15 | `scripts/pve.sh`, `devices/ninkear-m7/` |
+| 10 | Контроллер UniFi | 12-15 | VM 122, `runbooks/unifi-updates.md` |
+| 11 | Wi-Fi: первая точка | 12-15 | `ap1`, сети `GS` и `GS-IoT` |
 | 12–13 | Разбор стенда, переключение | 12-15 | кабель провайдера в RB5009, старый роутер выведен |
 | 14 | Внутренние имена | 12-15 | `scripts/dns.py`, `runbooks/dns.md` |
 | 15 | WireGuard | 12-16 | `scripts/vpn.py`, `runbooks/vpn.md` |
-| 16 | Reverse proxy и сертификат | 12-16 | контейнер 124; гайд 16, `runbooks/reverse-proxy.md` |
-| 17 | Home Assistant | 12-16 | VM 121; гайд 17, `runbooks/home-assistant.md` |
-| 18 | SLZB-MR5U и Zigbee | 12-16 | SLZB, контейнер 212, Zigbee2MQTT; гайд 18, `runbooks/mqtt-broker.md` |
-| 19 | Thread и Matter | 12-16 | border router на SLZB, Matter Server; гайд 19 |
-| 20 | MQTT и Qingping | 12-17 | четыре датчика из пяти; гайд 20, `runbooks/iot-device.md` |
-| 21 | wireproxy | 12-17 | контейнер 123, ПК ходит через него; гайд 21, `runbooks/wireproxy.md` |
-| 22 | Wake-on-LAN и Sunshine | 12-17 | кнопка и скрипт `wake-pc`; гайд 22, `runbooks/pc-remote.md` |
-| 23 | Бэкапы и приёмка | 12-17 | задания `vzdump`, `scripts/full-backup.sh`; гайд 23, `runbooks/backup-restore.md`, `runbooks/updates.md` |
+| 16 | Reverse proxy и сертификат | 12-16 | контейнер 124, `runbooks/reverse-proxy.md` |
+| 17 | Home Assistant | 12-16 | VM 121, `runbooks/home-assistant.md` |
+| 18 | SLZB-MR5U и Zigbee | 12-16 | SLZB, контейнер 212, Zigbee2MQTT, `runbooks/slzb.md`, `runbooks/mqtt-broker.md` |
+| 19 | Thread и Matter | 12-16 | border router на SLZB, Matter Server |
+| 20 | MQTT и Qingping | 12-17 | четыре датчика из пяти, `runbooks/iot-device.md` |
+| 21 | wireproxy | 12-17 | контейнер 123, ПК ходит через него, `runbooks/wireproxy.md` |
+| 22 | Wake-on-LAN и Sunshine | 12-17 | кнопка и скрипт `wake-pc`, `runbooks/pc-remote.md` |
+| 23 | Бэкапы и приёмка | 12-17 | задания `vzdump`, `scripts/full-backup.sh`, `runbooks/backup-restore.md`, `runbooks/updates.md` |
 
-Гайды этапов 3, 4, 6, 8, 12–15 удалены: то, что они строили, целиком видно в выгрузках
-`devices/` и ведётся скриптами. Достать — `git show 4be4134:guides/<файл>`
-(список — `git ls-tree --name-only 4be4134 guides/`).
+Гайды этапов 3–23 удалены: что они строили, видно в выгрузках `devices/` и ведётся
+скриптами, а действующие шаги (восстановление с нуля, новые устройства, проверки) перенесены
+в `runbooks/`. Достать гайд — `git show 4be4134:guides/<файл>` (список —
+`git ls-tree --name-only 4be4134 guides/`).
 
 ## Хвосты закрытых этапов
 
 Владелец делает сам; расскажет — записать в `inventory.yaml` и убрать отсюда.
 
 - [ ] **Этап 18:** Zigbee-устройство привязано, видно в Home Assistant, после перезагрузки
-      SLZB возвращается само — пункты 6–7 шага 4 гайда 18.
+      SLZB возвращается само — `runbooks/iot-device.md`, «Zigbee-устройство».
 - [ ] **Этап 19:** устройство Matter привязано с телефона в `GS-IoT` и управляется из Home
-      Assistant; выяснено, нужен ли телефону при привязке интернет — шаг 4 гайда 19
-      (сначала без интернета, затем развилка 4б).
-- [ ] **Этап 20:** пятый датчик `air-monitor-office-gus` — пункты 1–3 шага 2, пункт 2 шага 3,
-      пункты 4–6 шага 4 гайда 20; затем MAC и прошивка в `inventory.yaml`.
+      Assistant; выяснено, нужен ли телефону при привязке интернет —
+      `runbooks/iot-device.md`, «Устройство Matter или Thread».
+- [ ] **Этап 20:** пятый датчик `air-monitor-office-gus` — `runbooks/iot-device.md`, «Датчик
+      Qingping», «Добавить датчик»; затем MAC и прошивка в `inventory.yaml`.
 - [ ] **Этап 20:** сменён ли пароль пользователя брокера `qingping` (был виден на снимках
       экрана 2026-12-17; смена на портале требует сброса каждого датчика).
 - [ ] **Этап 22:** пробуждение ПК из сна и из выключенного состояния, Sunshine через VPN из
-      мобильной сети — шаги 4–6 гайда 22. Владелец закрыл этап без них и хвостом не считает;
-      здесь — как непроверенное.
-- [ ] **Этап 23:** первый файл встроенного автобэкапа UniFi (последняя строка блока шага 3
-      гайда 23); лежат ли в менеджере паролей данные сети Thread, конфиг NordVPN и пароль
-      полных бэкапов (шаг 6); автопродление сертификата — середина февраля 2027
-      (`runbooks/reverse-proxy.md`, «Сертификат»).
+      мобильной сети — `runbooks/pc-remote.md`, «Проверка пробуждения». Владелец закрыл
+      этап без них и хвостом не считает; здесь — как непроверенное.
+- [ ] **Этап 23:** первый файл встроенного автобэкапа UniFi (`runbooks/backup-restore.md`,
+      «Контроллер UniFi»); лежат ли в менеджере паролей данные сети Thread, конфиг NordVPN
+      и пароль полных бэкапов (там же, «Менеджер паролей: чего нет ни в одном бэкапе»);
+      автопродление сертификата — середина февраля 2027 (`runbooks/reverse-proxy.md`,
+      «Сертификат»).
 - [ ] **Не пробовались:** загрузка полного бэкапа в роутер и свитч, восстановление UniFi из
       файла, восстановление сервера целиком.
 - [ ] **Датчики Qingping не в сети** с 2026-12-17 ~11:00 (все четыре), причина неизвестна.
@@ -82,9 +84,8 @@ git: `git show 4be4134:docs/plan.md`.
 
 Заметки:
 
-- Порядок для новой точки — `runbooks/unifi-updates.md`, «Прошивка точки»: включить в свой
-  порт, закрепить адрес блоком из шага 2 гайда 11, принять, обновить файлом с ПК. Заводская
-  прошивка 7.2.3 приёмке не мешала.
+- Порядок для новой точки — `runbooks/unifi-updates.md`, «Новая точка» и «Прошивка точки».
+  Заводская прошивка 7.2.3 приёмке не мешала.
 - Радио — профиль Conservative: на 5 ГГц 40 МГц и только каналы 36–48 (без DFS) — два
   непересекающихся канала на четыре точки. Посмотреть, как контроллер развёл каналы
   и мощность, и решить, нужен ли DFS, — через владельца.
