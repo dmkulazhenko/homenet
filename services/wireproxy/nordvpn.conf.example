@@ -1,0 +1,18 @@
+# Образец /etc/wireproxy/nordvpn.conf в контейнере wireproxy (root:wireproxy, права 640).
+# Настоящий файл собирает и кладёт services/wireproxy/nord-server: приватный ключ берёт из
+# secrets/nordvpn-wg.conf на ПК, сервер и его публичный ключ — из API NordVPN. В git ключа нет.
+#
+# DNS обязателен: без него wireproxy резолвит имена системным резолвером, мимо туннеля.
+# Endpoint — адресом, а не именем: запуск не зависит от DNS. Имя сервера — в комментарии.
+
+[Interface]
+PrivateKey = <NORDVPN_PRIVATE_KEY>
+Address = 10.5.0.2/16
+DNS = 103.86.96.100, 103.86.99.100
+
+[Peer]
+# server: <имя>.nordvpn.com
+PublicKey = <NORDVPN_SERVER_PUBLIC_KEY>
+AllowedIPs = 0.0.0.0/0
+Endpoint = <NORDVPN_SERVER_IP>:51820
+PersistentKeepalive = 25

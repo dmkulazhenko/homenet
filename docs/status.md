@@ -4,44 +4,45 @@
 
 ## Последний закрытый этап
 
-Этап 20 — «MQTT и Qingping», закрыт 2026-12-17; этапы 15–19 закрыты 2026-12-16,
-этапы 0–14 — 2026-12-15.
+Этап 21 — «wireproxy», закрыт 2026-12-17; этап 20 закрыт в тот же день, этапы 15–19 —
+2026-12-16, этапы 0–14 — 2026-12-15.
 
-Четыре датчика Qingping Air Monitor 2 из пяти работают в `GS-IoT`, шлют данные в брокер
-MQTT и видны в Home Assistant (со слов владельца).
+На сервере работает прокси в NordVPN, и основной ПК ходит через него — своего wireproxy на
+ПК больше нет.
 
-- **Датчики:** `air-monitor-lounge`, `-kitchen`, `-bedroom`, `-office-sus` — закреплённые
-  аренды 10.77.20.100–103 с интернетом (`iot-internet`), прошивка 4.5.6_0175. Интернет у них
-  оставлен насовсем — решение владельца. Аренду ставит `services/qingping/sensor add <имя>`,
-  состояние показывает `services/qingping/sensor status` (запускает владелец).
-- **Брокер:** пользователь `qingping` — один на все датчики, права только на
-  `qingping/+/up` (запись) и `qingping/+/down` (чтение). Настройка MQTT приходит на датчик
-  с портала `developer.qingping.co` (настройка `homenet`, модель «Qingping Air Monitor»).
-- **Home Assistant:** сторонняя интеграция `mash2k3/qingping_cgs1` из Marketplace, модель
-  `CGS2`; частота показаний — число Update Interval у устройства.
-- **Runbook для нового IoT-устройства** — `runbooks/iot-device.md`. Выяснено: снятие отметки
-  `iot-internet` не рвёт установленные соединения, их удаляют командой из runbook.
-- **Хвосты этапов 13 и 17 закрыты:** сутки без обрывов WAN есть; первый ночной архив VM 121
-  снят 2026-12-17 в 03:00.
-- Остальное — как после этапа 19: Thread border router на SLZB (10.77.20.11), Zigbee2MQTT,
-  брокер MQTT в контейнере 212 (10.77.20.12, `iot-mqtt`, порт 1883, без интернета); RB5009
-  (7.25.3) на провайдера через `ether8`, WireGuard с четырьмя клиентами; CRS310, сервер
-  Proxmox (10.77.10.20), контроллер UniFi (10.77.10.22), reverse proxy (10.77.10.24), Home
-  Assistant (VM 121: IOT 10.77.20.10, MAIN 10.77.10.21), точка `ap1` с сетями `GS` и `GS-IoT`.
+- **Прокси:** контейнер 123 `wireproxy` (10.77.10.23, `proxy-nord.home.xionix.xyz`), HTTP —
+  порт 3128, SOCKS5 — 1080, без пароля; доступен из MAIN и через VPN, из IOT закрыт (со слов
+  владельца). Сервер NordVPN — `pl320`, меняет `services/wireproxy/nord-server set`.
+  Страница состояния — порт 9080. UDP через SOCKS5 работает, с оговоркой
+  (`inventory.yaml`, `services.wireproxy.udp`).
+- **ПК:** Claude Code ходит через `http://proxy-nord.home.xionix.xyz:3128` (`HTTPS_PROXY`
+  в `~/.claude/settings.json`), браузер — FoxyProxy с исключением домашних имён и адресов.
+  Службу и конфиги своего wireproxy владелец удалил. **Лежит сервер или контейнер 123 —
+  Claude Code не отвечает;** что делать — `runbooks/wireproxy.md`, «Если прокси лежит».
+- **Ключ NordVPN** — на ПК только в `secrets/nordvpn-wg.conf`, вторая копия — в контейнере.
+- **Runbook** — `runbooks/wireproxy.md`; `runbooks/unifi-updates.md` переведён на домашний
+  прокси.
+- Остальное — как после этапа 20: четыре датчика Qingping в брокере MQTT и Home Assistant;
+  Thread border router на SLZB (10.77.20.11), Zigbee2MQTT, брокер MQTT в контейнере 212
+  (10.77.20.12); RB5009 (7.25.3) на провайдера через `ether8`, WireGuard с четырьмя
+  клиентами; CRS310, сервер Proxmox (10.77.10.20), контроллер UniFi (10.77.10.22), reverse
+  proxy (10.77.10.24), Home Assistant (VM 121: IOT 10.77.20.10, MAIN 10.77.10.21), точка
+  `ap1` с сетями `GS` и `GS-IoT`.
 - Полные бэкапы роутера и свитча — прежние, `after-stage-15`: с тех пор на роутер добавлены
-  восемь аренд (прокси, Home Assistant, SLZB, брокер, четыре датчика), запись `iot-mqtt`
-  переведена на 10.77.20.12 (её возвращает `scripts/dns.py apply`).
+  девять аренд (прокси reverse и NordVPN, Home Assistant, SLZB, брокер, четыре датчика),
+  запись `iot-mqtt` переведена на 10.77.20.12 (её возвращает `scripts/dns.py apply`).
 
-Гайд — `guides/20-mqtt-qingping.md` («Итог применения»), выгрузки — `devices/`.
+Гайд — `guides/21-wireproxy.md` («Итог применения»), выгрузки — `devices/`.
 
 ## Следующий этап
 
-Этап 21 — «wireproxy», описание и заметки — `docs/plan.md`.
+Этап 22 — «Wake-on-LAN и Sunshine», описание — `docs/plan.md`.
 
 ## Что ему мешает
 
-Ничего не блокирует. Понадобится конфиг WireGuard от NordVPN (`docs/plan.md`, «До него»);
-ключ из него в репозиторий и в разговор не попадает.
+Ничего не блокирует. Понадобятся сам ПК (его придётся усыплять и выключать — Claude Code
+в это время недоступен, шаги с ПК гайд должен давать самодостаточными), телефон с мобильной
+сетью и профилем WireGuard, Home Assistant.
 
 **Хвосты прошлых этапов** — владелец делает сам, напоминать не нужно; если расскажет —
 отметить чекбоксы:
@@ -57,21 +58,22 @@ MQTT и видны в Home Assistant (со слов владельца).
   после перезагрузки SLZB). Записать, нужен ли был телефону интернет (`docs/design.md`,
   «Не проверено»).
 
-К гайду `guides/21-…`:
+К гайду `guides/22-…`:
 
 - Чтение: роутер и свитч — `scripts/ros.sh <устройство> '<команда>'`, сервер —
   `scripts/pve.sh ninkear-m7 '<команда>'` (в том числе `journalctl` и `ps`; `pct` и `qm` —
   нет), выгрузка — `scripts/snapshot.sh`, имена — `scripts/dns.py check`, клиенты VPN —
   `scripts/vpn.py check`, брокер — `services/mqtt-broker/probe`, border router —
-  `services/thread-border-router/probe`.
-- Контейнеры на сервере уже ставились так же: reverse proxy (LXC 124, этап 16) и брокер
-  (LXC 212, этап 18) — Alpine, без привилегий, аренда на роутере, автозапуск; установочные
-  скрипты — `services/reverse-proxy/install.sh`, `services/mqtt-broker/install.sh`.
-- Новое имя — правка `dns.records` и `scripts/dns.py apply` (запускает владелец).
+  `services/thread-border-router/probe`, прокси — `services/wireproxy/probe`.
+- ПК: MAC, адрес, сетевая карта и то, что Wake-on-LAN нужен, — `inventory.yaml`,
+  `devices.pc`; линк ПК сейчас 100 Мбит/с из-за кабеля. Пакет будит ПК внутри MAIN: из Home
+  Assistant — через его интерфейс MAIN (10.77.10.21), с роутера — скриптом (`docs/design.md`,
+  «VPN», Wake-on-LAN).
 - Home Assistant, Zigbee2MQTT, SLZB и журнал брокера Claude видит только снаружи. Пароли —
   в менеджере владельца, в разговор не просить; данные сети Thread (HEX TLVs) содержат
-  ключ — тоже не просить. Снимки экрана с паролями владелец может прислать нечаянно —
-  портал Qingping показывает пароль открытым текстом.
+  ключ — тоже не просить.
+- **Claude Code зависит от контейнера 123 на сервере.** Перезагрузка сервера, контейнера
+  или смена сервера NordVPN обрывает сессию — такие шаги помечать «⚠» и давать целиком.
 - **Кнопку на корпусе SLZB не нажимать** — уводит его в режим USB. Кнопки «Reset this OTBR
   node» (SLZB) и «Reset border router» (Home Assistant) создают новую сеть Thread.
 - С ПК домашние адреса проверять мимо прокси: `curl --noproxy '*'`. Документация RouterOS —

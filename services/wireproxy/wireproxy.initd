@@ -1,0 +1,53 @@
+#!/sbin/openrc-run
+# Служба wireproxy в контейнере wireproxy; в контейнере лежит как /etc/init.d/wireproxy.
+# Пакета wireproxy в Alpine нет — бинарник из релиза на GitHub лежит в /usr/local/bin.
+# Работает под пользователем wireproxy, без прав root и без TUN. Упал или не смог
+# запуститься (нет сети при загрузке) — сторож запускает его снова, без ограничения попыток.
+# Журнал — в syslog (/var/log/messages, метка wireproxy): он сам ограничен по размеру.
+
+supervisor=supervise-daemon
+
+name="wireproxy"
+description="HTTP and SOCKS5 proxy into NordVPN"
+description_checkconfig="Check configuration"
+
+wireproxy_config=/etc/wireproxy/wireproxy.conf
+# Страница состояния: /metrics — сервер, время последнего handshake, счётчики; ключей в ней нет.
+wireproxy_status=0.0.0.0:9080
+
+command=/usr/local/bin/wireproxy
+command_args="-c $wireproxy_config -i $wireproxy_status"
+command_user=wireproxy:wireproxy
+output_logger="logger -t wireproxy -p daemon.info"
+error_logger="logger -t wireproxy -p daemon.info"
+respawn_delay=5
+respawn_max=0
+extra_commands="checkconfig"
+
+depend() {
+	need net localmount
+	use logger
+	after firewall
+}
+
+checkconfig() {
+	ebegin "Checking configuration for $name"
+	su wireproxy -s /bin/sh -c "$command -n -c $wireproxy_config" >/dev/null 2>&1 ||
+		su wireproxy -s /bin/sh -c "$command -n -c $wireproxy_config"
+	eend $?
+}
+
+start_pre() {
+	[ -s /etc/wireproxy/nordvpn.conf ] || {
+		eerror "нет /etc/wireproxy/nordvpn.conf — его кладёт services/wireproxy/nord-server"
+		return 1
+	}
+	checkconfig
+}
+
+# Перезапуск с негодным конфигом не останавливает работающую службу.
+stop_pre() {
+	if [ "$RC_CMD" = restart ]; then
+		checkconfig || return $?
+	fi
+}

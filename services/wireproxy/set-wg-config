@@ -1,0 +1,45 @@
+#!/bin/sh
+# Ставит новый файл с ключом и сервером NordVPN: читает его со стандартного ввода, проверяет
+# и только годный кладёт в /etc/wireproxy/nordvpn.conf и перезапускает wireproxy. Негодный
+# не применяется — работает прежний. В контейнере wireproxy лежит как
+# /usr/local/bin/set-wg-config; зовёт его services/wireproxy/nord-server с ПК:
+#
+#   ssh pve 'pct exec 123 -- /usr/local/bin/set-wg-config' < файл
+#
+# Ключ никуда, кроме файла, не пишется и на экран не выводится.
+
+set -eu
+
+target=/etc/wireproxy/nordvpn.conf
+main=/etc/wireproxy/wireproxy.conf
+die() { echo "ОШИБКА: $*; работает прежний файл" >&2; exit 1; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+chmod 755 "$tmp"
+umask 027
+cat >"$tmp/nordvpn.conf"
+chown root:wireproxy "$tmp/nordvpn.conf"
+chmod 640 "$tmp/nordvpn.conf"
+
+for key in PrivateKey Address DNS PublicKey Endpoint; do
+	grep -q "^$key *= *[^ <]" "$tmp/nordvpn.conf" || die "во входном файле нет строки $key"
+done
+
+# Проверка целиком — основной конфиг с подменённым путём к новому файлу.
+sed "s|^WGConfig *=.*|WGConfig = $tmp/nordvpn.conf|" "$main" >"$tmp/wireproxy.conf"
+chmod 644 "$tmp/wireproxy.conf"
+if ! out=$(su wireproxy -s /bin/sh -c "/usr/local/bin/wireproxy -n -c $tmp/wireproxy.conf" 2>&1); then
+	printf '%s\n' "$out" | grep -v -i 'privatekey' >&2
+	die "wireproxy не принял конфиг"
+fi
+
+install -o root -g wireproxy -m 0640 "$tmp/nordvpn.conf" "$target.new"
+mv "$target.new" "$target"
+rc-service wireproxy restart >/dev/null 2>&1 || true
+sleep 2
+rc-service wireproxy status >/dev/null 2>&1 || {
+	echo "ОШИБКА: файл принят, но служба wireproxy не запустилась — grep wireproxy /var/log/messages" >&2
+	exit 1
+}
+echo "ГОТОВО: файл принят, wireproxy перезапущен ($(grep -m1 '^# server:' "$target" | cut -c3-), $(grep -m1 '^Endpoint' "$target"))"

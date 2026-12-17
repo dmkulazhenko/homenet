@@ -125,6 +125,8 @@ add address=10.77.20.102 address-lists=iot-internet comment=\
     air-monitor-bedroom mac-address=58:2D:34:71:82:AA server=iot
 add address=10.77.20.103 address-lists=iot-internet comment=\
     air-monitor-office-sus mac-address=58:2D:34:71:82:71 server=iot
+add address=10.77.10.23 comment=wireproxy mac-address=BC:24:11:77:10:23 \
+    server=main
 /ip dns
 set allow-remote-requests=yes servers=1.1.1.1,9.9.9.9
 /ip firewall filter

@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Проверка прокси в NordVPN снаружи: жив ли туннель, какой внешний адрес у HTTP и SOCKS5,
+не уходят ли запросы имён мимо туннеля, работает ли UDP через SOCKS5. Ничего не меняет
+и секретов не читает — запускает и владелец, и Claude.
+
+    services/wireproxy/probe              # адрес — services.wireproxy.ip из inventory.yaml
+    services/wireproxy/probe 10.77.10.23  # или явно
+
+Код возврата: 0 — туннель жив, оба прокси выходят через NordVPN, имена не утекают;
+1 — что-то из этого не так. Строка про UDP на код не влияет: это сведение, а не требование.
+Нужны curl и yq (пакет go-yq); для проверки имён — scripts/ros.sh (чтение кэша DNS роутера).
+Порядок работы — runbooks/wireproxy.md.
+"""
+import json
+import os
+import pathlib
+import secrets
+import socket
+import struct
+import subprocess
+import sys
+import time
+import urllib.request
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+INSIGHTS = "https://api.nordvpn.com/v1/helpers/ips/insights"   # кто я: адрес, страна, NordVPN ли
+STUN = ("stun.cloudflare.com", 3478)
+bad = 0
+
+
+def inv(path):
+    out = subprocess.run(["yq", "-r", path, str(REPO / "inventory.yaml")],
+                         capture_output=True, text=True).stdout.strip()
+    return None if out in ("", "null") else out
+
+
+def fail(msg):
+    global bad
+    bad = 1
+    print(f"  НЕ ТАК  {msg}")
+
+
+def ok(msg):
+    print(f"  ok      {msg}")
+
+
+def status(host, port):
+    """Страница состояния wireproxy: сервер и возраст последнего handshake."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        text = opener.open(f"http://{host}:{port}/metrics", timeout=5).read().decode()
+    except OSError as e:
+        return fail(f"страница состояния {host}:{port} не отвечает ({e}) — контейнер или служба не работают")
+    data = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+    last = int(data.get("last_handshake_time_sec", 0))
+    endpoint = data.get("endpoint", "?")
+    if last == 0:
+        return fail(f"туннель к {endpoint}: handshake ещё не было — сервер не отвечает или ключ не принят")
+    age = int(time.time()) - last
+    if age > 190:
+        return fail(f"туннель к {endpoint}: последний handshake {age} с назад (норма — до 180)")
+    ok(f"туннель к {endpoint}: handshake {age} с назад")
+
+
+def curl(proxy, url, timeout=20):
+    env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
+    r = subprocess.run(["curl", "-sS", "-m", str(timeout), "-x", proxy, url],
+                       capture_output=True, text=True, env=env)
+    return r.returncode, r.stdout, r.stderr.strip()
+
+
+def exit_ip(kind, proxy, home):
+    rc, out, err = curl(proxy, INSIGHTS)
+    if rc != 0:
+        return fail(f"{kind}: запрос не прошёл ({err})")
+    try:
+        d = json.loads(out)
+    except ValueError:
+        return fail(f"{kind}: ответ не разобран: {out[:80]!r}")
+    where = f"{d.get('ip')} ({d.get('country')}, {d.get('isp')})"
+    if d.get("ip") == home:
+        return fail(f"{kind}: внешний адрес — домашний {home}, трафик идёт мимо NordVPN")
+    if not d.get("protected"):
+        return fail(f"{kind}: внешний адрес {where} — NordVPN не считает его своим")
+    ok(f"{kind}: внешний адрес {where} — NordVPN")
+    return d.get("ip")
+
+
+def dns_leak(proxies):
+    """Имя, которого раньше никто не спрашивал, запрашивается через прокси; если оно появилось
+    в кэше DNS роутера — wireproxy резолвит мимо туннеля."""
+    ros = REPO / "scripts" / "ros.sh"
+    tag = secrets.token_hex(5)
+
+    def cached(label):
+        r = subprocess.run([str(ros), "rb5009", f':put [:len [/ip/dns/cache/find where name~"{label}"]]'],
+                           capture_output=True, text=True)
+        out = r.stdout.strip()
+        return int(out) if r.returncode == 0 and out.isdigit() else None
+
+    control = f"hnc{tag}"
+    try:
+        socket.getaddrinfo(f"{control}.1-1-1-1.nip.io", 80)
+    except OSError:
+        pass
+    seen = cached(control)
+    if seen is None:
+        return print("  ?       имена: кэш DNS роутера не читается (scripts/ros.sh) — не проверено")
+    if seen == 0:
+        return print("  ?       имена: контрольное имя не попало в кэш роутера (ПК резолвит не через "
+                     "роутер?) — не проверено")
+    for kind, proxy in proxies:
+        label = f"hn{kind[0].lower()}{tag}"
+        rc, _, err = curl(proxy, f"http://{label}.1-1-1-1.nip.io/", timeout=15)
+        if rc != 0:
+            fail(f"{kind}: имя через прокси не открылось ({err})")
+        elif cached(label):
+            fail(f"{kind}: имя {label}… появилось в кэше роутера — запросы имён идут мимо туннеля")
+        else:
+            ok(f"{kind}: имя резолвится через туннель (в кэше роутера его нет, контрольное — есть)")
+
+
+def stun_request():
+    txid = secrets.token_bytes(12)
+    return struct.pack("!HHI", 0x0001, 0, 0x2112A442) + txid, txid
+
+
+def stun_address(data, txid):
+    if len(data) < 20 or data[8:20] != txid:
+        return None
+    pos = 20
+    while pos + 4 <= len(data):
+        kind, size = struct.unpack("!HH", data[pos:pos + 4])
+        value = data[pos + 4:pos + 4 + size]
+        if kind == 0x0020 and size >= 8 and value[1] == 1:      # XOR-MAPPED-ADDRESS, IPv4
+            raw = struct.unpack("!I", value[4:8])[0] ^ 0x2112A442
+            return socket.inet_ntoa(struct.pack("!I", raw))
+        pos += 4 + size + (-size % 4)
+    return None
+
+
+def udp(host, port, tcp_ip, home):
+    """SOCKS5 UDP ASSOCIATE и запрос STUN через него: сервер STUN отвечает, с какого адреса
+    пришёл пакет."""
+    line = "  UDP     через SOCKS5: "
+    try:
+        target = socket.getaddrinfo(STUN[0], STUN[1], socket.AF_INET, socket.SOCK_DGRAM)[0][4]
+    except OSError as e:
+        return print(f"{line}не проверено — имя {STUN[0]} не резолвится ({e})")
+    try:
+        with socket.create_connection((host, port), timeout=5) as tcp, \
+                socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+            tcp.sendall(b"\x05\x01\x00")
+            if tcp.recv(2) != b"\x05\x00":
+                return print(f"{line}не работает — прокси не принял приветствие")
+            u.bind(("0.0.0.0", 0))
+            tcp.sendall(b"\x05\x03\x00\x01" + bytes(6))
+            head = tcp.recv(4)
+            if len(head) < 4 or head[1] != 0:
+                code = head[1] if len(head) > 1 else "?"
+                return print(f"{line}не работает — UDP ASSOCIATE отклонён (код {code})")
+            size = {1: 4, 4: 16}.get(head[3])
+            if size is None:
+                return print(f"{line}не работает — непонятный ответ на UDP ASSOCIATE")
+            rest = tcp.recv(size + 2)
+            relay_ip = socket.inet_ntop(socket.AF_INET if size == 4 else socket.AF_INET6, rest[:size])
+            relay_port = struct.unpack("!H", rest[size:size + 2])[0]
+            note = ""
+            if size != 4 or relay_ip == "0.0.0.0":
+                note = f"; прокси назвал адресом для UDP {relay_ip} вместо своего"
+                relay_ip = host
+            request, txid = stun_request()
+            packet = b"\x00\x00\x00\x01" + socket.inet_aton(target[0]) + struct.pack("!H", target[1]) + request
+            u.settimeout(4)
+            data = None
+            for _ in range(3):
+                u.sendto(packet, (relay_ip, relay_port))
+                try:
+                    data, _ = u.recvfrom(2048)
+                    break
+                except socket.timeout:
+                    continue
+            if data is None:
+                return print(f"{line}не работает — ASSOCIATE принят (порт {relay_port}), ответа на пакет нет{note}")
+            skip = {1: 10, 4: 22}.get(data[3], 7 + data[4] if len(data) > 4 else 10)
+            seen = stun_address(data[skip:], txid)
+            if not seen:
+                return print(f"{line}ответ пришёл, но не разобран{note}")
+            if seen == home:
+                return print(f"{line}работает, но внешний адрес {seen} — ДОМАШНИЙ: UDP идёт мимо туннеля{note}")
+            via = "тот же, что у TCP" if seen == tcp_ip else f"не домашний; у TCP — {tcp_ip}"
+            print(f"{line}работает, внешний адрес {seen} ({via}){note}")
+    except OSError as e:
+        print(f"{line}не работает ({e})")
+
+
+def main():
+    host = sys.argv[1] if len(sys.argv) > 1 else inv(".services.wireproxy.ip")
+    if not host:
+        sys.exit("probe: в inventory.yaml нет services.wireproxy.ip")
+    ports = {k: int((inv(f".services.wireproxy.ports.{k}") or d).split("/")[0])
+             for k, d in (("http", "3128"), ("socks5", "1080"), ("status", "9080"))}
+    home = inv(".wan.public_ip")
+    print(f"wireproxy {host}: HTTP {ports['http']}, SOCKS5 {ports['socks5']}, состояние {ports['status']}")
+    status(host, ports["status"])
+    http = f"http://{host}:{ports['http']}"
+    socks = f"socks5h://{host}:{ports['socks5']}"
+    exit_ip("HTTP", http, home)
+    ip = exit_ip("SOCKS5", socks, home)
+    dns_leak((("HTTP", http), ("SOCKS5", socks)))
+    udp(host, ports["socks5"], ip, home)
+    print("Всё в порядке." if not bad else "Есть проблемы — строки «НЕ ТАК» выше.")
+    return bad
+
+
+if __name__ == "__main__":
+    sys.exit(main())

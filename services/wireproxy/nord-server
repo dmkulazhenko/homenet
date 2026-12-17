@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Выбирает сервер NordVPN для прокси и кладёт в контейнер wireproxy файл туннеля.
+
+    services/wireproxy/nord-server list [--country pl]    # что советует NordVPN; секретов не читает
+    services/wireproxy/nord-server set                    # лучший сервер той же страны, что в файле ключа
+    services/wireproxy/nord-server set --country de       # лучший сервер другой страны
+    services/wireproxy/nord-server set pl128              # конкретный сервер
+    services/wireproxy/nord-server set --dry-run          # показать файл без ключа, ничего не менять
+
+`list` и `set --dry-run` ничего не меняют. `set` читает приватный ключ NordVPN из
+secrets/nordvpn-wg.conf (любой конфиг WireGuard от NordVPN: ключ у учётной записи один на все
+серверы) и пишет в контейнер под root — запускает владелец. Ключ на экран не выводится
+и уходит только в контейнер, через ssh.
+
+Два подключения NordLynx к одному серверу NordVPN не поддерживает, а ключ один: если на ПК
+снова запущен свой wireproxy (запасной, runbooks/wireproxy.md), сервер у него должен быть
+другой.
+
+Данные сервера (имя, адрес, публичный ключ) — из открытого API NordVPN, без входа.
+Нужны yq (пакет go-yq) и ssh pve. Порядок работы — runbooks/wireproxy.md.
+"""
+import argparse
+import base64
+import datetime
+import json
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+KEY_FILE = REPO / "secrets" / "nordvpn-wg.conf"
+API = os.environ.get("NORDVPN_API", "https://api.nordvpn.com/v1")
+DNS = "103.86.96.100, 103.86.99.100"      # резолверы NordVPN, доступны только через туннель
+ADDRESS = "10.5.0.2/16"                    # адрес клиента NordLynx, одинаков у всех
+PORT = 51820
+FIELDS = ("hostname", "station", "load", "status", "technologies.identifier",
+          "technologies.metadata", "locations.country.code", "locations.country.city.name")
+
+
+def die(msg):
+    sys.exit(f"nord-server: {msg}")
+
+
+def api(path, **params):
+    query = "&".join(f"{k}={urllib.parse.quote(str(v))}" for k, v in params.items())
+    query += "".join(f"&fields[servers.{f}]" for f in FIELDS) if path.startswith("/servers") and \
+        not path.endswith("countries") else ""
+    url = f"{API}{path}?{query}".rstrip("?")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "curl/8"}),
+                                    timeout=30) as r:
+            return json.load(r)
+    except Exception as e:
+        die(f"API NordVPN не ответил ({e}) — {API}{path}")
+
+
+def country_id(code):
+    code = code.upper()
+    for c in api("/servers/countries"):
+        if c["code"] == code:
+            return c["id"], c["name"]
+    die(f"в списке стран NordVPN нет кода {code} (двухбуквенный код: pl, de, nl, fi …)")
+
+
+def wg_key(server):
+    for t in server.get("technologies", []):
+        if t["identifier"] == "wireguard_udp":
+            for m in t.get("metadata", []):
+                if m["name"] == "public_key":
+                    return m["value"]
+    return None
+
+
+def city(server):
+    try:
+        return server["locations"][0]["country"]["city"]["name"]
+    except (KeyError, IndexError):
+        return "?"
+
+
+def recommended(code, limit):
+    cid, name = country_id(code)
+    servers = api("/servers/recommendations", **{
+        "filters[servers_technologies][identifier]": "wireguard_udp",
+        "filters[country_id]": cid, "limit": limit})
+    return [s for s in servers if s.get("status") == "online" and wg_key(s)], name
+
+
+def by_name(host):
+    m = re.fullmatch(r"([a-z]{2})(\d+)(\.nordvpn\.com)?", host.lower())
+    if not m:
+        die(f"имя сервера — вида pl128 или pl128.nordvpn.com, а не '{host}'")
+    full = f"{m[1]}{m[2]}.nordvpn.com"
+    cid, _ = country_id("gb" if m[1] == "uk" else m[1])
+    servers = api("/servers", **{
+        "filters[servers_technologies][identifier]": "wireguard_udp",
+        "filters[country_id]": cid, "limit": 0})
+    for s in servers:
+        if s["hostname"] == full:
+            if s.get("status") != "online":
+                die(f"{full}: состояние {s.get('status')} — выберите другой")
+            if not wg_key(s):
+                die(f"{full}: у сервера нет WireGuard")
+            return s
+    die(f"сервера {full} с WireGuard в списке NordVPN нет")
+
+
+def read_key_file(path):
+    """Приватный ключ и имя сервера из конфига WireGuard от NordVPN. Ключ не печатается."""
+    try:
+        text = path.read_text()
+    except OSError as e:
+        die(f"не читается {path} ({e.strerror}) — положите туда конфиг WireGuard от NordVPN:\n"
+            f"  install -D -m 600 ~/.config/wireproxy/nord-wg.conf {path}")
+    key = endpoint = None
+    for line in text.splitlines():
+        m = re.match(r"\s*(\w+)\s*=\s*(.+?)\s*$", line)
+        if not m:
+            continue
+        if m[1].lower() == "privatekey":
+            key = m[2]
+        elif m[1].lower() == "endpoint":
+            endpoint = m[2].rsplit(":", 1)[0].lower()
+    try:
+        ok = key is not None and len(base64.b64decode(key, validate=True)) == 32
+    except ValueError:
+        ok = False
+    if not ok:
+        die(f"в {path} нет строки PrivateKey с ключом WireGuard (44 знака base64)")
+    return key, endpoint
+
+
+def vmid():
+    out = subprocess.run(["yq", "-r", ".services.wireproxy.vmid", str(REPO / "inventory.yaml")],
+                         capture_output=True, text=True).stdout.strip()
+    if not out.isdigit():
+        die("в inventory.yaml нет services.wireproxy.vmid")
+    return out
+
+
+def build(key, server):
+    today = datetime.date.today().isoformat()
+    return (f"[Interface]\nPrivateKey = {key}\nAddress = {ADDRESS}\nDNS = {DNS}\n\n"
+            f"[Peer]\n# server: {server['hostname']} ({city(server)}), выбран {today}\n"
+            f"PublicKey = {wg_key(server)}\nAllowedIPs = 0.0.0.0/0\n"
+            f"Endpoint = {server['station']}:{PORT}\nPersistentKeepalive = 25\n")
+
+
+def cmd_list(args):
+    servers, name = recommended(args.country or "pl", args.n)
+    print(f"{name}: что NordVPN советует сейчас (WireGuard, по убыванию)")
+    for s in servers:
+        print(f"  {s['hostname'].split('.')[0]:<8} {s['station']:<16} загрузка {s['load']:>3} %  {city(s)}")
+    return 0
+
+
+def cmd_set(args):
+    key, origin = read_key_file(pathlib.Path(args.key_file))
+    if args.server:
+        server = by_name(args.server)
+    else:
+        code = args.country
+        if not code:
+            m = re.match(r"([a-z]{2})\d+\.nordvpn\.com$", origin or "")
+            if not m:
+                die("страна не задана, а из файла ключа её не понять — добавьте --country pl")
+            code = "gb" if m[1] == "uk" else m[1]
+        servers, _ = recommended(code, 10)
+        if not servers:
+            die(f"NordVPN не посоветовал ни одного сервера для {code}")
+        server = servers[0]
+    conf = build(key, server)
+    label = f"{server['hostname']} ({city(server)}, {server['station']}, загрузка {server['load']} %)"
+    if args.dry_run:
+        print(conf.replace(key, "<NORDVPN_PRIVATE_KEY>"), end="")
+        print(f"\nПробный запуск: выбран {label}; в контейнер ничего не отправлено.")
+        return 0
+    push = os.environ.get("WIREPROXY_PUSH")      # для проверки скрипта без сервера
+    push = shlex.split(push) if push else \
+        ["ssh", "pve", f"pct exec {vmid()} -- /usr/local/bin/set-wg-config"]
+    print(f"Сервер: {label}")
+    done = subprocess.run(push, input=conf, text=True)
+    if done.returncode != 0:
+        die("контейнер файл не принял — причина выше")
+    print("Проверка: services/wireproxy/probe")
+    return 0
+
+
+def main():
+    p = argparse.ArgumentParser(description="Сервер NordVPN для контейнера wireproxy")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    ls = sub.add_parser("list", help="показать, что советует NordVPN (без секретов)")
+    ls.add_argument("--country", help="двухбуквенный код страны, по умолчанию pl")
+    ls.add_argument("-n", type=int, default=8, help="сколько строк")
+    ls.set_defaults(func=cmd_list)
+    st = sub.add_parser("set", help="собрать файл туннеля и положить в контейнер")
+    st.add_argument("server", nargs="?", help="имя сервера (pl128); без него — лучший по совету NordVPN")
+    st.add_argument("--country", help="страна для выбора; по умолчанию — как в файле ключа")
+    st.add_argument("--key-file", default=str(KEY_FILE), help="конфиг WireGuard от NordVPN с ключом")
+    st.add_argument("--dry-run", action="store_true", help="показать файл без ключа и ничего не менять")
+    st.set_defaults(func=cmd_set)
+    args = p.parse_args()
+    return args.func(args)
+
+
+sys.exit(main())
