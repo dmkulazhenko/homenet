@@ -20,7 +20,9 @@
 ## Home Assistant или сервер лежит
 
 Скрипт на роутере, от сервера Proxmox не зависит. Через VPN в Safari:
-`https://router.home.xionix.xyz/` (предупреждение о сертификате — норма) → `admin` →
+`https://router.home.xionix.xyz/` (предупреждение о сертификате — норма; дома в Wi-Fi без VPN
+это имя в Safari на телефоне не открывается — либо включить VPN, либо `https://10.77.10.1/`,
+гайд этапа 23, шаг 10) → `admin` →
 **System → Scripts** → `wake-pc` → **Run Script**. То же из терминала WebFig, WinBox или SSH:
 
 ```

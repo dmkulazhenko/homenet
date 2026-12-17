@@ -30,6 +30,9 @@
 2. Блок в `services/reverse-proxy/Caddyfile` по образцу соседних: `@имя host …` и
    `handle @имя { reverse_proxy … }`. Бэкенд с самоподписанным сертификатом —
    `https://адрес:порт` и `import self_signed`; по HTTP — просто `адрес:порт`.
+   HTTPS-бэкенду Caddy (с версии 2.11) передаёт в `Host` его адрес, а не имя из запроса.
+   Если после входа интерфейс висит или не работает WebSocket — бэкенд сверяет `Host`
+   с `Origin`: добавить в блок `header_up Host {hostport}`, как у UniFi.
 3. `scripts/dns.py apply` — запись на роутере (в Cloudflare имя покрывает звёздочка).
 4. Применить конфиг — следующий раздел.
 
@@ -70,6 +73,17 @@ for n in pve unifi router-ui switch-main-ui; do curl --noproxy '*' -s -m 10 -o /
 `install.sh` ставит свежую сборку Caddy с caddyserver.com и обновляет пакеты Alpine;
 перезапуск — секунды. Проверка: строка `=== Caddy v…`, затем у всех имён `200`. Новую версию
 записать в `inventory.yaml` (`services.reverse-proxy.version`).
+
+## Страница открывается, а после входа висит
+
+Так вёл себя UniFi до 2026-12-17 (гайд этапа 23, шаг 9). Проверка WebSocket через имя:
+
+```
+curl --noproxy '*' -s -m 8 --http1.1 -o /dev/null -w '%{http_code}\n' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Origin: https://unifi.home.xionix.xyz' https://unifi.home.xionix.xyz/api/ws/system
+```
+
+`401` — WebSocket до бэкенда доходит (без входа он и должен отказать). `500` — бэкенд
+отверг `Origin`: в блоке имени нет `header_up Host {hostport}` или конфиг не применён.
 
 ## Сертификат
 

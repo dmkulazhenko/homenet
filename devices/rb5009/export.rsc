@@ -189,6 +189,13 @@ add address=pool.ntp.org
 add comment="Wake-on-LAN: pc" dont-require-permissions=no name=wake-pc owner=\
     admin policy=read,write,test source="/tool/wol interface=vlan10-main mac=1\
     0:FF:E0:2E:11:D9; :log info \"wake-pc: magic packet sent to pc\""
+/system logging action
+set 1 disk-file-count=5 disk-lines-per-file=2000
+/system logging
+add action=disk topics=critical
+add action=disk topics=error
+add action=disk topics=warning
+add action=disk topics=info,!account,!ssh
 /tool bandwidth-server
 set enabled=no
 /tool mac-server

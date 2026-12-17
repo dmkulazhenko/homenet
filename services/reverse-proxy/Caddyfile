@@ -56,10 +56,15 @@
 	}
 
 	# Контроллер UniFi — services.unifi-controller
+	# header_up Host: Caddy с версии 2.11 сам подставляет HTTPS-бэкенду свой адрес вместо
+	# имени из запроса. UniFi сверяет Host с Origin и на WebSocket с «чужим» Origin отвечает
+	# 500 — страница входа открывается, а после входа интерфейс висит. Строка возвращает
+	# бэкенду имя из запроса.
 	@unifi host unifi.home.xionix.xyz
 	handle @unifi {
 		reverse_proxy https://10.77.10.22:11443 {
 			import self_signed
+			header_up Host {hostport}
 		}
 	}
 
