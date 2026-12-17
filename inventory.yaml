@@ -414,7 +414,6 @@ devices:
   #   - имя устройства здесь = comment аренды; адрес и интернет аренде ставит
   #     services/qingping/sensor по этим полям (runbooks/iot-device.md).
   # Имя в DHCP у всех — Qingping-Air-Monitor.
-  # 2026-12-17: все четыре подключённых с ~11:00 не в сети (аренды waiting), причина неизвестна.
   air-monitor-lounge:
     model: Qingping Air Monitor 2
     role: датчик воздуха, Wi-Fi; гостиная
@@ -469,6 +468,26 @@ devices:
     addressing: dhcp-reservation
     vlan: IOT
     internet: true
+    connected_to: Wi-Fi (сеть GS-IoT)
+
+  bedside-lamp:
+    model: Xiaomi Mijia Bedside Lamp 2 (MJCTD02YL; в Mi Home — yeelink.light.bslamp2)
+    role: прикроватная лампа, Wi-Fi 2,4 ГГц и Bluetooth; комната — TODO
+    status: в работе; поставлена пробно — место и имя в Home Assistant временные.
+            Порядок — runbooks/iot-device.md, «Лампа Xiaomi Mijia Bedside Lamp 2»
+    firmware: TODO
+    hostname: yeelink-light-bslamp2_mibt292B   # имя в DHCP
+    mac: CC:4D:75:7B:29:2B
+    ip: 10.77.20.30
+    addressing: dhcp-reservation
+    vlan: IOT
+    internet: false          # привязка в Mi Home и обновление прошивки — временная запись
+                             # в iot-internet; без интернета в Mi Home «не в сети»
+    home_assistant: встроенная интеграция HomeKit Device, локально; имя в Home Assistant —
+                    lamp-test (временное). Код HomeKit — наклейка на дне лампы, вне git.
+                    LAN Control (интеграция Yeelight) у этой модели убран прошивкой 2.0.6_0041
+    reset: кнопки питания и режима вместе 5 секунд, до перебора красный–зелёный–синий;
+           снимает привязки Mi Home и HomeKit и забывает Wi-Fi
     connected_to: Wi-Fi (сеть GS-IoT)
 
   old-router:
@@ -601,7 +620,7 @@ services:
                  по адресу, не по имени
     apps: Zigbee2MQTT (services.zigbee), Matter Server (services.matter-server)
     integrations: OpenThread Border Router (http://10.77.20.11:8080), Thread, Matter, Wake on
-                  LAN, mash2k3/qingping_cgs1
+                  LAN, HomeKit Device (devices.bedside-lamp), mash2k3/qingping_cgs1
   mqtt-broker:
     host: ninkear-m7
     guest: LXC (Alpine, Mosquitto из пакета)
