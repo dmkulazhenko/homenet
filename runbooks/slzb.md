@@ -39,9 +39,11 @@
 - **Reset this OTBR node** (страница OTBR) и **Reset border router** (Home Assistant) не
   нажимать: создаётся новая сеть Thread, все устройства Thread привязываются заново.
 - **NAT64 не включать:** Thread-устройства получат интернет в обход списка `iot-internet`.
-- **Интеграцию «SMLIGHT SLZB» в Home Assistant не добавлять** (он предлагает её в Discovered):
-  обновление радио, запущенное из Home Assistant, на 3.4.x стирает сеть Zigbee в радио.
-  Автообновление радио (Zigbee Automatic Update) не включать.
+- **Интеграция «SMLIGHT SLZB» в Home Assistant — только смотреть** (состояние, температура).
+  Прошивки из Home Assistant не обновлять: обновление радио оттуда на 3.4.x стирает сеть Zigbee
+  в радио. Обновлять — «Обновить прошивку» ниже. От случайного нажатия — выключить в Home
+  Assistant объекты `update.iot_hub_zigbee_firmware` и `update.iot_hub_zigbee_firmware_2`
+  (шестерёнка объекта → **Enabled**). Автообновление радио (Zigbee Automatic Update) не включать.
 
 ## Проверить
 

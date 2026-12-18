@@ -38,7 +38,7 @@
 | Браузер, FoxyProxy | HTTP, `proxy-nord.home.xionix.xyz`, порт 3128 (или SOCKS5, порт 1080); Global Exclude — `*.home.xionix.xyz, 10.77.0.0/16` |
 | `curl` | `-x http://proxy-nord.home.xionix.xyz:3128` или `-x socks5h://proxy-nord.home.xionix.xyz:1080` |
 | Программа с переменными окружения | `HTTPS_PROXY=http://proxy-nord.home.xionix.xyz:3128`, `NO_PROXY=.home.xionix.xyz,10.77.0.0/16,localhost,127.0.0.1` |
-| Claude Code на ПК | `~/.claude/settings.json`, раздел `env`: `HTTPS_PROXY` — тот же адрес; после правки Claude Code перезапустить |
+| Claude Code на ПК | `~/.claude/settings.json`, раздел `env`: `HTTPS_PROXY` — тот же адрес, `NO_PROXY` — `localhost,127.0.0.1,::1,.home.xionix.xyz`; после правки Claude Code перезапустить |
 
 - **Домашние имена и адреса — всегда мимо прокси.** Через прокси они не откроются: имя
   резолвится в серый адрес, и запрос уходит в сеть NordVPN.

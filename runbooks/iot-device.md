@@ -173,9 +173,9 @@ ssh rb5009 "/ip/dhcp-server/lease/remove [find comment=$name]; /ip/firewall/conn
 конвертер `converters/presence.sensor.v2.5.js` из того же репозитория (в библиотеке
 Zigbee2MQTT 2.14.4 загружается; на датчике не проверено).
 
-В **Settings → Devices & services** под Discovered может стоять **SMLIGHT SLZB** — не
-добавляйте: обновление радио, запущенное из Home Assistant, на SLZB-OS 3.4.x стирает сеть
-Zigbee в радио.
+Прошивки SLZB из Home Assistant (интеграция **SMLIGHT SLZB**) не обновляйте: обновление радио
+оттуда на SLZB-OS 3.4.x стирает сеть Zigbee в радио. Порядок — `runbooks/slzb.md`, «Обновить
+прошивку».
 
 ### Если не так
 
@@ -207,7 +207,7 @@ Zigbee в радио.
 ## Лампа Xiaomi Mijia Bedside Lamp 2
 
 Так подключена `bedside-lamp` (`inventory.yaml`). Подписи Mi Home не проверены; каким путём
-лампа вошла в Wi-Fi и как она живёт без интернета дольше суток — не записано.
+лампа вошла в Wi-Fi — не записано. Без интернета больше суток работает.
 
 - В Home Assistant — встроенная интеграция **HomeKit Device**: по локальной сети, без облака.
   Нужен код HomeKit — восемь цифр над QR-кодом на дне лампы; он нужен заново после каждого

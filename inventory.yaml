@@ -4,7 +4,7 @@
 # TODO — факт неизвестен; TBD — значение ещё не выбрано.
 # Ключи читают скрипты (scripts/, services/) — переименовывать только вместе с ними.
 
-updated: 2026-12-17
+updated: 2026-12-19
 
 wan:
   type: dhcp
@@ -365,8 +365,9 @@ devices:
     local_proxy: нет         # своего wireproxy нет; пакет wireproxy оставлен для аварийного
                              # запуска (runbooks/wireproxy.md, «Если прокси лежит»)
     proxy: http://proxy-nord.home.xionix.xyz:3128   # services.wireproxy; через него ходит
-                             # Claude Code (HTTPS_PROXY в ~/.claude/settings.json). Домашние
-                             # адреса с pc проверять мимо прокси: curl --noproxy '*'.
+                             # Claude Code (HTTPS_PROXY в ~/.claude/settings.json). Имена
+                             # .home.xionix.xyz у него идут напрямую (NO_PROXY там же),
+                             # адреса 10.77.x.x проверять с curl --noproxy '*'.
                              # Годится для проверки TCP-портов «снаружи» (nc -X connect),
                              # кроме 53, 80 и 443 — их выход NordVPN принимает сам.
                              # manual.mikrotik.com через NordVPN отвечает 403, напрямую — 200
@@ -413,7 +414,7 @@ devices:
   #     держит и после настройки своего брокера;
   #   - имя устройства здесь = comment аренды; адрес и интернет аренде ставит
   #     services/qingping/sensor по этим полям (runbooks/iot-device.md).
-  # Имя в DHCP у всех — Qingping-Air-Monitor.
+  # Имя в DHCP у всех — Qingping-Air-Monitor. Сейчас все выключены владельцем.
   air-monitor-lounge:
     model: Qingping Air Monitor 2
     role: датчик воздуха, Wi-Fi; гостиная
@@ -472,10 +473,10 @@ devices:
 
   bedside-lamp:
     model: Xiaomi Mijia Bedside Lamp 2 (MJCTD02YL; в Mi Home — yeelink.light.bslamp2)
-    role: прикроватная лампа, Wi-Fi 2,4 ГГц и Bluetooth; комната — TODO
+    role: прикроватная лампа, Wi-Fi 2,4 ГГц и Bluetooth; гостиная
     status: в работе; поставлена пробно — место и имя в Home Assistant временные.
             Порядок — runbooks/iot-device.md, «Лампа Xiaomi Mijia Bedside Lamp 2»
-    firmware: TODO
+    firmware: 2.1.47
     hostname: yeelink-light-bslamp2_mibt292B   # имя в DHCP
     mac: CC:4D:75:7B:29:2B
     ip: 10.77.20.30
@@ -593,9 +594,9 @@ services:
                Boot, гостевой агент; firewall Proxmox на интерфейсах выключен
     onboot: true
     usb: 0bda:b85b           # Bluetooth-адаптер сервера
-    version: Home Assistant OS 18.4, Supervisor 2026.12.2, Core 2026.12.2
+    version: Home Assistant OS 18.4, Supervisor 2026.12.4, Core 2026.12.2
     access: SSH в VM нет; команды ha — с pc через гостевой агент (services/home-assistant/ha,
-            запускает владелец); Claude проверяет снаружи. Порядок — runbooks/home-assistant.md
+            запускает владелец); Claude читает через mcp. Порядок — runbooks/home-assistant.md
     interfaces:
       IOT:                   # основной: маршрут по умолчанию, Matter и Thread
         ip: 10.77.20.10
@@ -620,7 +621,15 @@ services:
                  по адресу, не по имени
     apps: Zigbee2MQTT (services.zigbee), Matter Server (services.matter-server)
     integrations: OpenThread Border Router (http://10.77.20.11:8080), Thread, Matter, Wake on
-                  LAN, HomeKit Device (devices.bedside-lamp), mash2k3/qingping_cgs1
+                  LAN, HomeKit Device (devices.bedside-lamp), mash2k3/qingping_cgs1, Model Context
+                  Protocol (mcp), SMLIGHT SLZB (только наблюдение, прошивки из неё не
+                  обновлять — runbooks/slzb.md)
+    external_url: https://ha.home.xionix.xyz   # без него не работает вход Claude Code
+    mcp:                     # доступ Claude Code с pc, только чтение
+      url: https://ha.home.xionix.xyz/api/mcp
+      options: все наборы инструментов, только администратор, Read-only
+      user: claude           # администратор, вход только из локальной сети
+      client: Claude Code на pc, подключение home-assistant — только в этом репозитории
   mqtt-broker:
     host: ninkear-m7
     guest: LXC (Alpine, Mosquitto из пакета)
@@ -650,10 +659,13 @@ services:
               Assistant связан через services.mqtt-broker (пользователь zigbee2mqtt)
     channel: 20              # между каналами Wi-Fi 6 и 11
     devices:
-      - name: mmwave-test    # временное имя; будет переименован
+      - name: mmwave-test    # временное имя; будет переименован. Гостиная
         model: Bacchus Presence Sensor v2 (радар LD2410, питание 5 В) — датчик присутствия
                и освещённости; Zigbee2MQTT поддерживает его сам, без внешнего конвертера
-        # комната, IEEE-адрес, прошивка, тип (Router или EndDevice) — неизвестно
+        model_id: Presence_Sensor_v2.6
+        ieee: "0x00124b001ea1378f"
+        firmware: 15/12/2024
+        # тип (Router или EndDevice) — неизвестно
   thread-border-router:
     host: slzb-mr5u          # радио 2, border router на самом устройстве
     mode: Thread+OTBR running on device (beta)   # название режима в SLZB-OS 3.4.x

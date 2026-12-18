@@ -12,8 +12,8 @@
 - Вход для людей — `https://ha.home.xionix.xyz/`, дома и через VPN: HTTPS принимает reverse
   proxy и ходит в Home Assistant по HTTP на 10.77.10.21:80.
 - SSH в VM нет. Команды `ha` — с ПК через гостевой агент Proxmox, запускает владелец
-  (на сервер они идут под root). Claude проверяет Home Assistant снаружи: `curl` по имени
-  и по адресу MAIN, аренды на роутере.
+  (на сервер они идут под root). Claude читает Home Assistant через MCP —
+  «Claude Code (MCP)».
 - С ПК адрес в IOT (10.77.20.10) не открывается, хотя ping проходит: запрос приходит в IOT
   через роутер, ответ уходит через интерфейс MAIN мимо него, и роутер отбрасывает такое
   соединение как invalid (проверено). С ПК — имя `ha` или 10.77.10.21.
@@ -49,6 +49,43 @@ services/home-assistant/set-network          # привести к дизайн�
 
 В самом Home Assistant (Settings → System → Network) руками заданы две вещи: оба адаптера
 в разделе Network adapter и доверенный прокси в разделе HTTP server.
+
+## Claude Code (MCP)
+
+Claude Code на ПК читает Home Assistant через встроенный MCP-сервер: состояния, историю,
+журналы, автоматизации, интеграции. Менять ничего не может — включён **Read-only**. Он
+действует на адрес `/api/mcp`, а не на учётную запись: сохранённый на ПК вход
+(`~/.claude/.credentials.json`) — администраторский, отзывается удалением пользователя `claude`.
+
+**Настроить заново.** В `~/.claude/settings.json`, раздел `env`, в `NO_PROXY` должно быть
+`.home.xionix.xyz` — иначе запрос уйдёт в NordVPN. Затем в Home Assistant:
+
+1. **Settings → System → Network → Home Assistant URL**, поле **Internet** —
+   `https://ha.home.xionix.xyz` → **Save**.
+2. **Settings → People → Users → Add user**: `claude`, включить **Local access only**
+   и **Administrator**; пароль — в менеджер.
+3. **Settings → System → AI → Model Context Protocol → Enable**; шестерёнка у **Main URL** —
+   включить **Read-only**, остальное не трогать → **Submit**.
+
+На ПК, в обычном терминале; войти в браузере пользователем `claude`:
+
+```
+cd ~/work/dmkulazhenko/homenet
+claude mcp add --transport http --client-id http://localhost:8976/ --callback-port 8976 home-assistant https://ha.home.xionix.xyz/api/mcp
+claude mcp login home-assistant
+claude mcp list | grep home-assistant
+```
+
+Проверка: `✔ Connected`; Claude Code перезапустить. `--client-id` обязателен: без него Home
+Assistant сам идёт за описанием клиента на `claude.ai`, а с домашнего адреса тот закрыт.
+
+- **`Needs authentication`** — вход не использовался 90 дней: `claude mcp login home-assistant`.
+- **`timed out after 30000ms`** — нет `.home.xionix.xyz` в `NO_PROXY`.
+- **`MCP endpoint not found`** — MCP в Home Assistant выключен.
+- **`Invalid redirect URI`** — подключение добавлено без `--client-id`.
+
+Отключить: `claude mcp logout home-assistant`, `claude mcp remove home-assistant`; в Home
+Assistant — **Model Context Protocol → ⋮ → Disable** и удалить пользователя `claude`.
 
 ## Если не так
 
@@ -234,9 +271,9 @@ successfully.` (обновления скачиваются через IOT); `п
 ### 5. MQTT и Zigbee2MQTT
 
 Пользователи `homeassistant` и `zigbee2mqtt` в брокере остались, пароли — из менеджера
-(утеряны — `runbooks/mqtt-broker.md`, «Новый клиент»: сменить пароль). Под Discovered может
-появиться **SMLIGHT SLZB** — не добавлять: обновление радио, запущенное из Home Assistant, на
-SLZB-OS 3.4.x стирает сеть Zigbee в радио.
+(утеряны — `runbooks/mqtt-broker.md`, «Новый клиент»: сменить пароль). Под Discovered
+появится **SMLIGHT SLZB** — добавить можно, но прошивки из неё не обновлять: обновление радио
+из Home Assistant на SLZB-OS 3.4.x стирает сеть Zigbee в радио (`runbooks/slzb.md`).
 
 1. **Settings → Devices & services → Add integration → MQTT.** Спросит, какой брокер, — свой,
    параметры вручную (не приложение Mosquitto). Broker — `10.77.20.12`, Port — `1883`,
@@ -288,8 +325,8 @@ Zigbee-устройства привязываются заново — `runbook
 ### 6. Thread и Matter
 
 Сеть Thread живёт в SLZB (`inventory.yaml`, `services.thread-border-router`): Home Assistant
-её забирает, на SLZB ничего менять не нужно. Border router и SMLIGHT SLZB из Discovered не
-добавлять — border router добавляется вручную, с верным портом.
+её забирает, на SLZB ничего менять не нужно. Border router из Discovered не добавлять:
+он добавляется вручную, с верным портом.
 
 1. **Settings → Devices & services → Add integration → OpenThread Border Router.** URL —
    `http://10.77.20.11:8080` → **Submit**.
@@ -386,6 +423,9 @@ services/qingping/sensor status
 cd ~/work/dmkulazhenko/homenet
 services/home-assistant/set-network --show | tee devices/home-assistant/network.txt
 ```
+
+Доступ Claude настраивается заново — «Claude Code (MCP)», на ПК достаточно `claude mcp login
+home-assistant`.
 
 Затем сказать Claude: он снимет `scripts/snapshot.sh` и сверит выгрузку — в `121.conf` у новой
 VM другие только `meta`, `smbios1` и `vmgenid`, на роутере изменений нет (если аренда была);
