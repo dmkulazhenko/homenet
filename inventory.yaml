@@ -628,7 +628,7 @@ services:
     vmid: 212                # 200 + последний октет адреса IOT: у гостей, живущих только в IOT
     name: mqtt-broker        # имя контейнера и комментарий аренды
     mac: BC:24:11:77:20:12   # eth0 на vmbr0 с тегом IOT
-    resources: 1 ядро, 128 МБ RAM, swap 128 МБ, диск 2 ГБ на local-lvm; непривилегированный
+    resources: 1 ядро, 256 МБ RAM, swap 256 МБ, диск 2 ГБ на local-lvm; непривилегированный
     os: Alpine 3.24
     software: Mosquitto 2.1.2 (пакеты Alpine), служба OpenRC mosquitto
     config: services/mqtt-broker/   # порядок работы — runbooks/mqtt-broker.md

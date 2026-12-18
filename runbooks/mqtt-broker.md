@@ -154,7 +154,7 @@ stop() { echo "СТОП: $*" >&2; exit 1; }
 [ ! -e /etc/pve/lxc/$ID.conf ] && [ ! -e /etc/pve/qemu-server/$ID.conf ] || stop "номер $ID занят"
 [ -s /var/lib/vz/template/cache/$TPL ] || stop "нет шаблона $TPL"
 pct create $ID local:vztmpl/$TPL --hostname mqtt-broker --ostype alpine --unprivileged 1 \
-    --cores 1 --memory 128 --swap 128 --rootfs local-lvm:2 \
+    --cores 1 --memory 256 --swap 256 --rootfs local-lvm:2 \
     --net0 "name=eth0,bridge=vmbr0,tag=20,hwaddr=$MAC,ip=dhcp" \
     --nameserver 10.77.20.1 --searchdomain home.xionix.xyz --onboot 1
 pct start $ID
