@@ -39,7 +39,7 @@ git: `git show 4be4134:docs/plan.md`.
 | 22 | Wake-on-LAN и Sunshine | 12-17 | кнопка и скрипт `wake-pc`, `runbooks/pc-remote.md` |
 | 23 | Бэкапы и приёмка | 12-17 | задания `vzdump`, `scripts/full-backup.sh`, `runbooks/backup-restore.md`, `runbooks/updates.md` |
 | 29 | Датчик присутствия Bacchus | 12-17 | первое Zigbee-устройство `mmwave-test`; `runbooks/iot-device.md`, «Zigbee-устройство» |
-| 30 | Лампа Xiaomi Mijia Bedside Lamp 2 | 12-17 | `bedside-lamp` в IOT без интернета, в Home Assistant — HomeKit Device, имя `lamp-test`; порядок — `runbooks/iot-device.md`, «Лампа Xiaomi Mijia Bedside Lamp 2» |
+| 30 | Лампа Xiaomi Mijia Bedside Lamp 2 | 12-17 | `bedside-lamp` в IOT, в Home Assistant — HomeKit Device, имя `lamp-test`; порядок — `runbooks/iot-device.md`, «Лампа Xiaomi Mijia Bedside Lamp 2» |
 | 31 | Claude Code и Home Assistant | 12-19 | MCP только на чтение; `runbooks/home-assistant.md`, «Claude Code (MCP)» |
 
 Гайды этапов 3–23 удалены: что они строили, видно в выгрузках `devices/` и ведётся
@@ -54,9 +54,7 @@ git: `git show 4be4134:docs/plan.md`.
 
 - [ ] **Этапы 18 и 29:** возвращается ли `mmwave-test` сам после перезагрузки SLZB —
       `runbooks/iot-device.md`, «Zigbee-устройство», пункт 4.
-- [ ] **Этап 30:** видно ли в Home Assistant нажатие кнопки на лампе и возвращается ли она сама
-      после отключения питания. За сутки 18–19 декабря автоматизация `Lamp motion` четыре раза
-      сорвалась с «Connection closed» — владелец разберётся в отдельной сессии.
+- [ ] **Этап 30:** видно ли в Home Assistant нажатие кнопки на лампе.
 - [ ] **Этап 19:** устройство Matter привязано с телефона в `GS-IoT` и управляется из Home
       Assistant; выяснено, нужен ли телефону при привязке интернет —
       `runbooks/iot-device.md`, «Устройство Matter или Thread».

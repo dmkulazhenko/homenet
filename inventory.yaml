@@ -479,11 +479,13 @@ devices:
     firmware: 2.1.47
     hostname: yeelink-light-bslamp2_mibt292B   # имя в DHCP
     mac: CC:4D:75:7B:29:2B
-    ip: 10.77.20.30
+    ip: 10.77.20.105
     addressing: dhcp-reservation
     vlan: IOT
-    internet: false          # привязка в Mi Home и обновление прошивки — временная запись
-                             # в iot-internet; без интернета в Mi Home «не в сети»
+    internet: true           # без облака Xiaomi теряет связь — см. quirks
+    quirks: без доступа к облаку Xiaomi каждые 15 минут (906 секунд) отваливается от сети
+            секунд на десять и заново берёт адрес; команда Home Assistant в этот момент падает
+            с «Connection closed». С интернетом не отваливается
     home_assistant: встроенная интеграция HomeKit Device, локально; имя в Home Assistant —
                     lamp-test (временное). Код HomeKit — наклейка на дне лампы, вне git.
                     LAN Control (интеграция Yeelight) у этой модели убран прошивкой 2.0.6_0041
