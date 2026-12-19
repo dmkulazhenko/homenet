@@ -354,7 +354,14 @@ devices:
     connected_to: crs310/ether2
 
   pc:
+    notes: devices/pc/README.md   # система и рабочий стол: что где лежит
+    hostname: xio
     model: самосборный, материнская плата Gigabyte Z790 A PRO X WIFI7
+    bios: F8
+    cpu: Intel Core i9-14900KF
+    ram: 64 ГБ
+    disk: NVMe Samsung 980 PRO 2 ТБ, пополам Windows и Manjaro
+    wifi: wlp3s0f0, Intel BE200 (встроенный), не используется
     nic: enp4s0, Realtek RTL8126 5GbE (встроенная), драйвер r8169
     gpu: NVIDIA GeForce RTX 4070 SUPER
     role: основной компьютер владельца; на нём Claude Code, Sunshine и secrets/
