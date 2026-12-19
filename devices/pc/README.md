@@ -38,7 +38,7 @@
   apparmor, cronie; пользователя — Sunshine, PipeWire с WirePlumber. Служба `ufw` включена,
   но сам ufw выключен (`ENABLED=no`).
 - **Приложение NordVPN** (`nordvpn-bin`) — отдельная вещь, не домашний прокси
-  (`services.wireproxy`): включается вручную из polybar, обычно отключено, Meshnet выключен.
+  (`services.wireproxy`): включается вручную из polybar, обычно отключено, Meshnet не используется.
   Подключённое, оно уводит через себя весь трафик ПК.
 
 ## Рабочий стол
@@ -55,6 +55,9 @@
   `~/.config/autorandr/postswitch.d/` перезапускают polybar и обои. Имена выходов зашиты
   в `polybar/launch.sh`, хуке обоев и `sunshine.conf` — при смене монитора или порта править
   все три.
+- **Виджеты polybar** — `~/.config/polybar/scripts/`. Два похожих: `vpn` — приложение NordVPN
+  на ПК, `proxy` — домашний прокси (`runbooks/wireproxy.md`, «Проверить»); подпись `proxy`
+  берёт из `inventory.yaml` этого репозитория, путь к нему записан в `proxy.sh`.
 - **Звук:** PipeWire (с pipewire-pulse); устройство по умолчанию — USB-гарнитура MCHOSE V9
   Turbo+. Bluetooth — наушники HUAWEI FreeClip 2.
 - **Периферия:** клавиатура ATK Hex80 и мышь WLMOUSE Beast X Pro 8K — правило udev
